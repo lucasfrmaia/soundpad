@@ -43,7 +43,7 @@ impl AudioEngine {
         let mixer = Arc::new(Mutex::new(AudioMixer::new()));
         {
             let mut m = mixer.lock();
-            m.master_volume = initial_settings.master_volume;
+            m.master_volume = initial_settings.master_volume.clamp(0.0, 2.0);
             m.allow_concurrent = initial_settings.allow_concurrent_playback;
             m.max_voices = initial_settings.max_concurrent_voices;
             m.clipping_policy = initial_settings.clipping_policy.clone();

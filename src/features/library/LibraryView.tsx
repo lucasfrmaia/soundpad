@@ -166,7 +166,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     if (activeTab === "recent") return "Recentes";
     if (activeTab === "collection" && activeCollection)
       return activeCollection.name;
-    return "Sampler Deck";
+    return "Todos os áudios";
   }, [activeTab, activeCollection]);
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -194,51 +194,51 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         onOpenFolderSettings={() => setActiveTab("settings")}
       />
 
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="library-content flex-1 overflow-y-auto">
         {displayedSounds.length === 0 ? (
           <div className="h-full min-h-[340px] flex flex-col items-center justify-center text-center max-w-md mx-auto select-none">
             {searchQuery ? (
               <div className="p-8 rounded-3xl bg-app-surface/70 border border-app-border w-full flex flex-col items-center">
-                <SearchX className="w-8 h-8 text-cyan-400 mb-3" />
+                <SearchX className="w-8 h-8 text-app-accent mb-3" />
                 <h3 className="text-sm font-bold text-app-text">
-                  Nenhum Pad encontrado para "{searchQuery}"
+                  Nenhum áudio encontrado para "{searchQuery}"
                 </h3>
                 <button
                   onClick={() => setSearchQuery("")}
-                  className="mt-4 h-8 px-4 rounded-xl bg-app-card hover:bg-app-hover border border-app-border text-xs font-bold text-cyan-300"
+                  className="mt-4 h-8 px-4 rounded-xl bg-app-card hover:bg-app-hover border border-app-border text-xs font-bold text-app-text"
                 >
                   Limpar Filtro
                 </button>
               </div>
             ) : activeTab === "favorites" ? (
               <div className="p-8 rounded-3xl bg-app-surface/70 border border-app-border w-full flex flex-col items-center">
-                <Star className="w-8 h-8 text-violet-400 mb-3" />
+                <Star className="w-8 h-8 text-app-accent mb-3" />
                 <h3 className="text-sm font-bold text-app-text">
-                  Nenhum Pad marcado como Favorito
+                  Nenhum áudio marcado como Favorito
                 </h3>
                 <p className="mt-1 text-xs text-app-muted">
-                  Clique no ícone de estrela em qualquer Pad para fixá-lo aqui.
+                  Clique no ícone de estrela em qualquer áudio para fixá-lo aqui.
                 </p>
                 <button
                   onClick={() => setActiveTab("all_sounds")}
                   className="mt-4 h-8 px-4 rounded-xl bg-app-card border border-app-border text-xs font-bold text-app-text"
                 >
-                  Voltar ao Sampler Deck
+                  Voltar à biblioteca
                 </button>
               </div>
             ) : (
               <div className="p-8 rounded-3xl bg-app-surface/70 border border-app-border w-full flex flex-col items-center">
-                <Disc3 className="w-10 h-10 text-cyan-400 mb-3" />
+                <Disc3 className="w-10 h-10 text-app-accent mb-3" />
                 <h3 className="text-base font-extrabold text-app-text">
-                  Sampler Deck Vazio
+                  Sua biblioteca começa aqui
                 </h3>
                 <p className="mt-1 text-xs text-app-muted">
-                  Importe arquivos de áudio ou gere o pacote de estúdio WAV PCM.
+                  Adicione seus áudios e tenha tudo pronto para tocar.
                 </p>
                 <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
                   <button
                     onClick={onAddSoundFiles}
-                    className="h-9 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-violet-600 text-white font-bold text-xs flex items-center gap-1.5 shadow-cyan"
+                    className="h-9 px-4 rounded-xl bg-app-accent text-black font-bold text-xs flex items-center gap-1.5 "
                   >
                     <Plus className="w-4 h-4" />
                     Importar Arquivos
@@ -247,15 +247,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     onClick={() => setActiveTab("downloader")}
                     className="h-9 px-4 rounded-xl bg-app-card border border-app-border text-xs font-bold text-app-text flex items-center gap-1.5"
                   >
-                    <Download className="w-3.5 h-3.5 text-cyan-400" />
-                    Importar de URL
+                    <Download className="w-3.5 h-3.5 text-app-accent" />
+                    Importar de link
                   </button>
                   <button
                     onClick={onSeedSamplePack}
-                    className="h-9 px-4 rounded-xl bg-app-card border border-app-border text-xs font-bold text-violet-300 flex items-center gap-1.5"
+                    className="h-9 px-4 rounded-xl bg-app-card border border-app-border text-xs font-bold text-app-text flex items-center gap-1.5"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
-                    Carregar Pack WAV
+                    Experimentar sons de exemplo
                   </button>
                 </div>
               </div>
@@ -278,8 +278,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <div
                 className={
                   viewMode === "grid"
-                    ? "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3.5 items-start"
-                    : "flex flex-col gap-2.5 max-w-5xl mx-auto"
+                    ? "sound-grid"
+                    : "sound-list"
                 }
               >
                 {displayedSounds.map((sound, idx) => (

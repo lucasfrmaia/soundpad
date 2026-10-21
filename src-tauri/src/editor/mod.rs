@@ -193,7 +193,7 @@ pub fn assemble_timeline_stereo(
                 break;
             }
 
-            let mut env = clip.gain;
+            let mut env = clip.gain.clamp(0.0, 2.0);
             if fade_len > 0 {
                 if i < fade_len {
                     env *= (i as f32) / (fade_len as f32);

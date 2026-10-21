@@ -1,3 +1,6 @@
+const themeColor = (variable) => ({ opacityValue }) =>
+  opacityValue === undefined ? `var(${variable})` : `color-mix(in srgb, var(${variable}) calc(${opacityValue} * 100%), transparent)`;
+
 /** @type {import('tailwindcss').Config} */
 export default {
   darkMode: "class",
@@ -6,15 +9,18 @@ export default {
     extend: {
       colors: {
         app: {
-          bg: "var(--bg-primary)",
-          surface: "var(--bg-secondary)",
-          card: "var(--bg-card)",
-          hover: "var(--bg-hover)",
-          border: "var(--border-subtle)",
-          text: "var(--text-primary)",
-          muted: "var(--text-secondary)",
-          accent: "#A3E635",
-          "accent-dim": "rgba(163, 230, 53, 0.14)",
+          bg: themeColor("--bg-primary"),
+          surface: themeColor("--bg-secondary"),
+          card: themeColor("--bg-card"),
+          hover: themeColor("--bg-hover"),
+          border: themeColor("--border-subtle"),
+          "border-strong": themeColor("--border-strong"),
+          elevated: themeColor("--bg-hover"),
+          subtle: themeColor("--text-subtle"),
+          text: themeColor("--text-primary"),
+          muted: themeColor("--text-secondary"),
+          accent: themeColor("--accent"),
+          "accent-dim": themeColor("--accent-soft"),
           "waveform-blue": "#3B82F6",
           "waveform-violet": "#8B5CF6",
         },
@@ -31,7 +37,7 @@ export default {
       },
       boxShadow: {
         card: "0 4px 20px -2px rgba(0, 0, 0, 0.35)",
-        lime: "0 0 18px -2px rgba(163, 230, 53, 0.45)",
+        lime: "0 0 18px -2px rgba(140, 222, 193, 0.15)",
       },
     },
   },

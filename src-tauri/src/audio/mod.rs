@@ -56,6 +56,22 @@ mod tests {
     }
 
     #[test]
+    fn test_playback_limits_gain_and_speed_to_200_percent() {
+        let source = Arc::new(vec![0.25f32; 4800 * 2]);
+        let mut voice = ActiveVoice::new("v1".into(), "s1".into(), source.clone(), 48000, 3.0, 3.0);
+        assert_eq!(voice.status().volume_gain, 2.0);
+        assert_eq!(voice.status().speed_ratio, 2.0);
+        voice.set_gain(4.0);
+        assert_eq!(voice.status().volume_gain, 2.0);
+        voice.set_gain(-1.0);
+        assert_eq!(voice.status().volume_gain, 0.0);
+        let mut normal = ActiveVoice::new("v2".into(), "s2".into(), source.clone(), 48000, 1.0, 1.0);
+        assert_eq!(normal.status().volume_gain, 1.0);
+        normal.set_speed(3.0, source);
+        assert_eq!(normal.status().speed_ratio, 2.0);
+    }
+
+    #[test]
     fn test_mixer_concurrent_vs_exclusive_playback() {
         let sr = 48000;
         let buf = Arc::new(vec![0.4f32; 4800 * 2]); // 100ms

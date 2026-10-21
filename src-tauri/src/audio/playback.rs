@@ -42,7 +42,7 @@ impl ActiveVoice {
         volume_gain: f32,
         speed_ratio: f32,
     ) -> Self {
-        let clamped_gain = volume_gain.clamp(0.0, 3.0);
+        let clamped_gain = volume_gain.clamp(0.0, 2.0);
         let clamped_speed = speed_ratio.clamp(0.50, 2.00);
 
         let processed_samples = if (clamped_speed - 1.0).abs() < 0.005 {
@@ -75,7 +75,7 @@ impl ActiveVoice {
     }
 
     pub fn set_gain(&mut self, new_gain: f32) {
-        self.target_gain = new_gain.clamp(0.0, 3.0);
+        self.target_gain = new_gain.clamp(0.0, 2.0);
     }
 
     /// Updates WSOLA time-stretched buffer while preserving proportional playback position

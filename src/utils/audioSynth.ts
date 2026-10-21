@@ -187,7 +187,7 @@ export function assembleTimelineChannels(
       const dstIdx = clip.timeline_start_frame + i;
       if (srcIdx >= srcLeft.length || dstIdx >= maxEndFrame) break;
 
-      let env = clip.gain;
+      let env = Math.max(0, Math.min(2, clip.gain));
       if (fadeLen > 0) {
         if (i < fadeLen) env *= i / fadeLen;
         else if (i + fadeLen >= len) env *= (len - 1 - i) / fadeLen;

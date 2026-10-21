@@ -21,6 +21,7 @@ interface SoundpadUIState {
   sortMode: SortMode;
   viewMode: ViewMode;
   editingSoundId: string | null;
+  selectedSoundId: string | null;
   expandedCardIds: Record<string, boolean>;
   activeVoices: Record<string, PlaybackVoiceStatus>;
   activeOutputDevice: string;
@@ -32,6 +33,7 @@ interface SoundpadUIState {
   setSortMode: (mode: SortMode) => void;
   setViewMode: (mode: ViewMode) => void;
   openInEditor: (soundId: string) => void;
+  setSelectedSoundId: (id: string | null) => void;
   toggleCardControls: (soundId: string) => void;
   setEngineSnapshot: (
     voices: PlaybackVoiceStatus[],
@@ -51,6 +53,7 @@ export const useSoundpadStore = create<SoundpadUIState>((set) => ({
   sortMode: "custom_order",
   viewMode: "grid",
   editingSoundId: null,
+  selectedSoundId: null,
   expandedCardIds: {},
   activeVoices: {},
   activeOutputDevice: "CABLE Input (VB-Audio Virtual Cable)",
@@ -70,6 +73,8 @@ export const useSoundpadStore = create<SoundpadUIState>((set) => ({
 
   openInEditor: (soundId) =>
     set({ editingSoundId: soundId, activeTab: "editor" }),
+
+  setSelectedSoundId: (selectedSoundId) => set({ selectedSoundId }),
 
   toggleCardControls: (soundId) =>
     set((state) => ({

@@ -2,7 +2,6 @@ import React, { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, AlertCircle, Info, X } from "lucide-react";
 import { Sidebar } from "@/components/layout/Sidebar";
-import { GlobalPlayerBar } from "@/components/layout/GlobalPlayerBar";
 import { OnboardingModal } from "@/components/audio/OnboardingModal";
 import { LibraryView } from "@/features/library/LibraryView";
 import { MediaDownloaderView } from "@/features/downloads/MediaDownloaderView";
@@ -307,7 +306,7 @@ export const App: React.FC = () => {
     outputLabel.toLowerCase().includes("vb-audio");
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-app-bg text-app-text overflow-hidden">
+    <div className="app-shell h-screen w-screen flex bg-app-bg text-app-text overflow-hidden">
       <input
         ref={fileInputRef}
         type="file"
@@ -325,7 +324,7 @@ export const App: React.FC = () => {
         }}
       />
 
-      {/* Top Glass Navigation & Studio Command Bar */}
+      {/* Navegação lateral */}
       <Sidebar
         sounds={sounds}
         collections={collections}
@@ -333,10 +332,11 @@ export const App: React.FC = () => {
         onUpdateSettings={handleUpdateSettings}
         onCreateCollection={handleCreateCollection}
         onTriggerImportFiles={handleTriggerImportFiles}
+        onStopAll={handleStopAll}
       />
 
-      {/* Main Split Studio Console: Center Stage + Right Channel Strip Rack */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
+      {/* Área principal */}
+      <main key={activeTab} className="view-enter flex-1 flex min-w-0 min-h-0 overflow-hidden">
         {activeTab === "downloader" ? (
           <MediaDownloaderView
             onSoundImported={() => {
@@ -381,16 +381,7 @@ export const App: React.FC = () => {
           />
         )}
 
-        {/* Right-Hand Live DSP Channel Strip & Master Bus Rack */}
-        <GlobalPlayerBar
-          settings={effectiveSettings}
-          sounds={sounds}
-          onUpdateSettings={handleUpdateSettings}
-          onStopAll={handleStopAll}
-          onPlayToggle={handlePlayToggle}
-          onChangeGainAndSpeed={handleChangeGainAndSpeed}
-        />
-      </div>
+      </main>
 
       {/* Toast Notifications */}
       {notifications.length > 0 && (
@@ -416,6 +407,7 @@ export const App: React.FC = () => {
                 </div>
               </div>
               <button
+                aria-label="Fechar notificação"
                 onClick={() => dismissNotification(n.id)}
                 className="text-app-muted hover:text-app-text"
               >

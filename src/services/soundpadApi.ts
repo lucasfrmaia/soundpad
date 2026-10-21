@@ -114,7 +114,8 @@ class LocalAudioRuntime {
     try {
       const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
       if (raw) {
-        return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+        const settings = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+        return { ...settings, master_volume: Math.max(0, Math.min(2, settings.master_volume)) };
       }
     } catch {
       // ignore
@@ -123,6 +124,7 @@ class LocalAudioRuntime {
   }
 
   public saveSettings(settings: AppSettings): AppSettings {
+    settings = { ...settings, master_volume: Math.max(0, Math.min(2, settings.master_volume)) };
     localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(settings));
     if (this.masterGainNode && this.ctx) {
       this.masterGainNode.gain.setTargetAtTime(settings.master_volume, this.ctx.currentTime, 0.015);
@@ -135,7 +137,7 @@ class LocalAudioRuntime {
       const raw = localStorage.getItem(STORAGE_SOUNDS_KEY);
       if (raw) {
         const list: SoundRecord[] = JSON.parse(raw);
-        return list.filter((s) => !s.is_missing);
+        return list.filter((s) => !s.is_missing).map(s => ({ ...s, volume_gain: Math.max(0, Math.min(2, s.volume_gain)), speed_ratio: Math.max(0.5, Math.min(2, s.speed_ratio)) }));
       }
     } catch {
       // ignore
@@ -305,8 +307,8 @@ class LocalAudioRuntime {
     }
 
     const rawBuffer = await this.getOrSynthesizeAudioBuffer(sound);
-    const gainVal = overrideGain ?? sound.volume_gain;
-    const speedVal = overrideSpeed ?? sound.speed_ratio;
+    const gainVal = Math.max(0, Math.min(2, overrideGain ?? sound.volume_gain));
+    const speedVal = Math.max(0.5, Math.min(2, overrideSpeed ?? sound.speed_ratio));
     const playBuffer = this.buildStretchedBuffer(rawBuffer, speedVal);
 
     const source = ctx.createBufferSource();
@@ -427,7 +429,7 @@ class LocalAudioRuntime {
     if (idx < 0) throw new Error("Áudio não encontrado.");
 
     if (gain !== undefined) {
-      sounds[idx].volume_gain = Math.max(0, Math.min(3.0, gain));
+      sounds[idx].volume_gain = Math.max(0, Math.min(2.0, gain));
     }
     if (speed !== undefined) {
       sounds[idx].speed_ratio = Math.max(0.5, Math.min(2.0, speed));
