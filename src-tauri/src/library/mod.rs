@@ -1,0 +1,311 @@
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use chrono::Utc;
+use notify::{Config, Event, RecommendedWatcher, RecursiveMode, Watcher};
+use parking_lot::Mutex;
+use sha2::{Digest, Sha256};
+
+use crate::audio::decoder::{is_supported_audio_file, probe_audio_metadata};
+use crate::database::{Database, SoundRecord};
+use crate::errors::{AppError, AppResult};
+
+/// Fast partial SHA-256 fingerprint (file size + first 64KB + last 64KB)
+/// Enables instant rename detection without reading hundreds of megabytes
+pub fn compute_fast_file_hash(path: &Path) -> AppResult<String> {
+    let mut file = File::open(path)?;
+    let len = file.metadata()?.len();
+    let mut hasher = Sha256::new();
+    hasher.update(len.to_le_bytes());
+
+    let chunk_size = 65536usize;
+    let mut buf = vec![0u8; chunk_size];
+    let n1 = file.read(&mut buf)?;
+    hasher.update(&buf[..n1]);
+
+    if len > (chunk_size as u64) * 2 {
+        file.seek(SeekFrom::End(-(chunk_size as i64)))?;
+        let n2 = file.read(&mut buf)?;
+        hasher.update(&buf[..n2]);
+    }
+
+    Ok(hex::encode(hasher.finalize()))
+}
+
+pub fn scan_and_reconcile_directory(db: &Database, folder_path: &Path) -> AppResult<Vec<SoundRecord>> {
+    if !folder_path.exists() {
+        fs::create_dir_all(folder_path)?;
+    }
+    if !folder_path.is_dir() {
+        return Err(AppError::Validation(format!(
+            "O caminho selecionado não é uma pasta válida: {}",
+            folder_path.display()
+        )));
+    }
+
+    let existing = db.list_sounds()?;
+    let mut seen_paths = std::collections::HashSet::<String>::new();
+
+    let entries = fs::read_dir(folder_path)?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file() && is_supported_audio_file(&path) {
+            let norm_path = normalize_path_string(&path);
+            seen_paths.insert(norm_path.clone());
+            let _ = import_or_update_single_file(db, &path);
+        }
+    }
+
+    // Mark files that disappeared from the folder as missing first so rename reconciliation works
+    for rec in existing {
+        if !seen_paths.contains(&rec.file_path) && !Path::new(&rec.file_path).exists() {
+            let _ = db.mark_missing_by_path(&rec.file_path);
+        }
+    }
+
+    // Second pass for any newly renamed files that can now match a missing file's hash
+    let entries_pass2 = fs::read_dir(folder_path)?;
+    for entry in entries_pass2.flatten() {
+        let path = entry.path();
+        if path.is_file() && is_supported_audio_file(&path) {
+            let _ = import_or_update_single_file(db, &path);
+        }
+    }
+
+    db.list_sounds()
+}
+
+pub fn import_or_update_single_file(db: &Database, path: &Path) -> AppResult<SoundRecord> {
+    if !path.exists() || !path.is_file() {
+        return Err(AppError::NotFound(format!(
+            "Arquivo não encontrado: {}",
+            path.display()
+        )));
+    }
+
+    if !is_supported_audio_file(path) {
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("desconhecido");
+        return Err(AppError::UnsupportedFormat(format!(
+            "O formato '.{}' não é suportado. Utilize MP3, WAV, FLAC, OGG ou M4A.",
+            ext
+        )));
+    }
+
+    let meta = fs::metadata(path)?;
+    let probe = probe_audio_metadata(path)?;
+    let file_hash = compute_fast_file_hash(path)?;
+    let norm_path = normalize_path_string(path);
+
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("audio")
+        .to_string();
+
+    let title = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Áudio")
+        .to_string();
+
+    let now = Utc::now().to_rfc3339();
+
+    let record = SoundRecord {
+        id: uuid::Uuid::new_v4().to_string(),
+        file_path: norm_path,
+        file_hash,
+        title,
+        file_name,
+        format: probe.format,
+        duration_ms: probe.duration_ms,
+        sample_rate: probe.sample_rate,
+        channels: probe.channels,
+        file_size_bytes: meta.len(),
+        is_favorite: false,
+        volume_gain: 1.0,
+        speed_ratio: 1.0,
+        play_count: 0,
+        custom_order: 0,
+        hotkey: None,
+        is_missing: false,
+        created_at: now.clone(),
+        updated_at: now,
+        last_played_at: None,
+    };
+
+    db.upsert_sound(&record)
+}
+
+/// Copies external audio files into the active Soundpad library folder safely avoiding overwrites
+pub fn copy_files_into_library(
+    db: &Database,
+    library_folder: &Path,
+    source_paths: &[PathBuf],
+) -> AppResult<Vec<SoundRecord>> {
+    if !library_folder.exists() {
+        fs::create_dir_all(library_folder)?;
+    }
+
+    let mut imported = Vec::new();
+    for src in source_paths {
+        if !is_supported_audio_file(src) {
+            return Err(AppError::UnsupportedFormat(format!(
+                "Formato não suportado para '{}'. Formatos aceitos: MP3, WAV, FLAC, OGG, M4A.",
+                src.display()
+            )));
+        }
+
+        let dest = if src.parent() == Some(library_folder) {
+            src.clone()
+        } else {
+            let unique_dest = resolve_non_conflicting_path(library_folder, src);
+            fs::copy(src, &unique_dest)?;
+            unique_dest
+        };
+
+        let rec = import_or_update_single_file(db, &dest)?;
+        imported.push(rec);
+    }
+
+    Ok(imported)
+}
+
+/// Changes library folder with optional safe file migration (copying existing files to new directory)
+pub fn change_library_folder(
+    db: &Database,
+    new_folder: &Path,
+    migrate_existing_files: bool,
+) -> AppResult<Vec<SoundRecord>> {
+    if !new_folder.exists() {
+        fs::create_dir_all(new_folder)?;
+    }
+
+    if migrate_existing_files {
+        let current_sounds = db.list_sounds()?;
+        for s in current_sounds {
+            let src = PathBuf::from(&s.file_path);
+            if src.exists() && src.parent() != Some(new_folder) {
+                let dst = resolve_non_conflicting_path(new_folder, &src);
+                if fs::copy(&src, &dst).is_ok() {
+                    let norm_dst = normalize_path_string(&dst);
+                    let fname = dst
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(&s.file_name);
+                    let _ = db.rename_sound(&s.id, &s.title, Some(&norm_dst), Some(fname));
+                }
+            }
+        }
+    }
+
+    scan_and_reconcile_directory(db, new_folder)
+}
+
+/// Deletes file permanently using Windows Recycle Bin (`trash` crate)
+pub fn delete_sound_file_to_trash(db: &Database, sound_id: &str) -> AppResult<()> {
+    let rec = db.get_sound(sound_id)?;
+    let path = PathBuf::from(&rec.file_path);
+    if path.exists() {
+        trash::delete(&path).map_err(|e| {
+            AppError::Io(format!("Falha ao enviar arquivo para a Lixeira do Windows: {e}"))
+        })?;
+    }
+    db.remove_sound_from_library(sound_id)?;
+    Ok(())
+}
+
+pub fn resolve_non_conflicting_path(target_dir: &Path, original_file: &Path) -> PathBuf {
+    let stem = original_file
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("audio");
+    let ext = original_file
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("mp3");
+
+    let sanitized_stem = sanitize_filename(stem);
+    let mut candidate = target_dir.join(format!("{}.{}", sanitized_stem, ext));
+    let mut counter = 1u32;
+
+    while candidate.exists() {
+        candidate = target_dir.join(format!("{} ({}).{}", sanitized_stem, counter, ext));
+        counter += 1;
+    }
+
+    candidate
+}
+
+pub fn sanitize_filename(name: &str) -> String {
+    let invalid_chars = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
+    let cleaned: String = name
+        .chars()
+        .map(|c| if invalid_chars.contains(&c) || c.is_control() { '_' } else { c })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        "audio_clip".to_string()
+    } else {
+        trimmed.chars().take(120).collect()
+    }
+}
+
+pub fn normalize_path_string(path: &Path) -> String {
+    path.to_string_lossy().replace('/', "\\")
+}
+
+/// Directory Watcher with debounce and automatic reconciliation
+pub struct LibraryWatcher {
+    watcher: Mutex<Option<RecommendedWatcher>>,
+    watched_path: Mutex<Option<PathBuf>>,
+}
+
+impl LibraryWatcher {
+    pub fn new() -> Self {
+        Self {
+            watcher: Mutex::new(None),
+            watched_path: Mutex::new(None),
+        }
+    }
+
+    pub fn watch_folder<F>(&self, folder: PathBuf, db: Arc<Database>, on_change: F) -> AppResult<()>
+    where
+        F: Fn() + Send + Sync + 'static,
+    {
+        if !folder.exists() {
+            fs::create_dir_all(&folder)?;
+        }
+
+        let folder_for_cb = folder.clone();
+        let last_event = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(5)));
+        let on_change = Arc::new(on_change);
+
+        let mut watcher = RecommendedWatcher::new(
+            move |res: Result<Event, notify::Error>| {
+                if let Ok(_event) = res {
+                    let mut last = last_event.lock();
+                    if last.elapsed() >= Duration::from_millis(350) {
+                        *last = Instant::now();
+                        let _ = scan_and_reconcile_directory(&db, &folder_for_cb);
+                        on_change();
+                    }
+                }
+            },
+            Config::default(),
+        )
+        .map_err(|e| AppError::Io(format!("Erro ao iniciar monitor de pasta: {e}")))?;
+
+        watcher
+            .watch(&folder, RecursiveMode::NonRecursive)
+            .map_err(|e| AppError::Io(format!("Não foi possível monitorar a pasta: {e}")))?;
+
+        *self.watcher.lock() = Some(watcher);
+        *self.watched_path.lock() = Some(folder);
+        Ok(())
+    }
+}

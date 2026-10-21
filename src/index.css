@@ -1,0 +1,77 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Light Mode Palette (Section 3) */
+    --bg-primary: #F3F5F8;
+    --bg-secondary: #EAECEF;
+    --bg-card: #FFFFFF;
+    --bg-hover: #E2E6EC;
+    --border-subtle: #D5DBE3;
+    --text-primary: #111418;
+    --text-secondary: #5A6577;
+  }
+
+  .dark {
+    /* Dark Mode Palette (Exact Hex Values from Section 3) */
+    --bg-primary: #0D0F12;
+    --bg-secondary: #15181D;
+    --bg-card: #1B1F25;
+    --bg-hover: #232830;
+    --border-subtle: #2A3038;
+    --text-primary: #F5F7FA;
+    --text-secondary: #929BA8;
+  }
+}
+
+/* Custom sleek scrollbars for desktop feel */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
+}
+
+/* Custom range slider styling matching reference image 1 */
+input[type="range"].soundpad-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].soundpad-slider::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+}
+
+input[type="range"].soundpad-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  background: #A3E635;
+  box-shadow: 0 0 10px rgba(163, 230, 53, 0.75);
+  margin-top: -4px;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+input[type="range"].soundpad-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+  box-shadow: 0 0 14px rgba(163, 230, 53, 0.95);
+}

@@ -1,0 +1,432 @@
+import React, { useEffect, useState } from "react";
+import {
+  Youtube,
+  Instagram,
+  Download,
+  Music,
+  FileAudio,
+  Sparkles,
+  CheckCircle2,
+  XCircle,
+  Loader2,
+  Play,
+  AudioWaveform,
+  Search,
+  AlertCircle,
+  Square,
+  Link2,
+} from "lucide-react";
+import {
+  apiCancelMediaDownload,
+  apiCheckExternalTools,
+  apiListDownloadTasks,
+  apiProbeMediaUrl,
+  apiStartMediaDownload,
+} from "@/services/soundpadApi";
+import { useSoundpadStore } from "@/stores/useSoundpadStore";
+import {
+  DownloadTaskStatus,
+  ExternalToolStatus,
+  MediaMetadataPreview,
+  SoundRecord,
+} from "@/types/soundpad";
+import { formatDuration } from "@/utils/format";
+
+interface MediaDownloaderViewProps {
+  onSoundImported: (sound?: SoundRecord) => void;
+  onPlaySound: (sound: SoundRecord) => void;
+}
+
+export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
+  onSoundImported,
+  onPlaySound,
+}) => {
+  const [selectedPlatform, setSelectedPlatform] = useState<"youtube" | "instagram">(
+    "youtube"
+  );
+  const [urlInput, setUrlInput] = useState("");
+  const [targetFormat, setTargetFormat] = useState<"mp3" | "wav" | "flac">("mp3");
+  const [customFilename, setCustomFilename] = useState("");
+  const [preview, setPreview] = useState<MediaMetadataPreview | null>(null);
+  const [isProbing, setIsProbing] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [tasks, setTasks] = useState<DownloadTaskStatus[]>([]);
+  const [toolsStatus, setToolsStatus] = useState<ExternalToolStatus | null>(null);
+
+  const openInEditor = useSoundpadStore((s) => s.openInEditor);
+  const pushNotification = useSoundpadStore((s) => s.pushNotification);
+
+  useEffect(() => {
+    apiCheckExternalTools()
+      .then(setToolsStatus)
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    const poll = async () => {
+      try {
+        const list = await apiListDownloadTasks();
+        if (!mounted) return;
+        setTasks((prev) => {
+          for (const item of list) {
+            const old = prev.find((p) => p.task_id === item.task_id);
+            if (old && old.status !== "completed" && item.status === "completed") {
+              onSoundImported(item.imported_sound || undefined);
+              pushNotification({
+                type: "success",
+                title: "Importação concluída",
+                message: `"${item.title}" já está disponível no Soundpad.`,
+              });
+            }
+          }
+          return list;
+        });
+      } catch {
+        // ignore
+      }
+    };
+
+    const timer = window.setInterval(poll, 300);
+    poll();
+    return () => {
+      mounted = false;
+      window.clearInterval(timer);
+    };
+  }, [onSoundImported, pushNotification]);
+
+  const handleUrlChange = (val: string) => {
+    setUrlInput(val);
+    setErrorMessage(null);
+    const lower = val.toLowerCase();
+    if (lower.includes("instagram.com")) {
+      setSelectedPlatform("instagram");
+    } else if (lower.includes("youtube.com") || lower.includes("youtu.be")) {
+      setSelectedPlatform("youtube");
+    }
+  };
+
+  const handleProbeMetadata = async () => {
+    if (!urlInput.trim()) {
+      setErrorMessage("Insira uma URL pública do YouTube ou Instagram.");
+      return;
+    }
+    setIsProbing(true);
+    setErrorMessage(null);
+    try {
+      const meta = await apiProbeMediaUrl(urlInput.trim());
+      setPreview(meta);
+      setCustomFilename(meta.suggested_filename || meta.title);
+      if (meta.platform === "instagram" || meta.platform === "youtube") {
+        setSelectedPlatform(meta.platform);
+      }
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+      setPreview(null);
+    } finally {
+      setIsProbing(false);
+    }
+  };
+
+  const handleStartImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!urlInput.trim()) {
+      setErrorMessage("Cole uma URL válida antes de importar.");
+      return;
+    }
+
+    setErrorMessage(null);
+    try {
+      const task = await apiStartMediaDownload(
+        urlInput.trim(),
+        customFilename.trim() || preview?.title,
+        targetFormat
+      );
+      setTasks((prev) => [task, ...prev]);
+      setUrlInput("");
+      setPreview(null);
+      setCustomFilename("");
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleCancelTask = async (taskId: string) => {
+    await apiCancelMediaDownload(taskId);
+    const updated = await apiListDownloadTasks();
+    setTasks(updated);
+  };
+
+  const isYoutube = selectedPlatform === "youtube";
+
+  return (
+    <div className="flex-1 h-full overflow-y-auto px-6 py-8 flex flex-col items-center bg-app-bg select-none">
+      {/* Segmented Platform Switcher */}
+      <div className="inline-flex items-center p-1 rounded-xl bg-app-surface border border-app-border shadow-pad mb-8">
+        <button
+          type="button"
+          onClick={() => setSelectedPlatform("youtube")}
+          className={`h-8 px-4 rounded-lg text-xs font-bold flex items-center gap-2 transition-all ${
+            isYoutube
+              ? "bg-app-card text-app-text border border-app-border-strong shadow-sm"
+              : "text-app-muted hover:text-app-text"
+          }`}
+        >
+          <Youtube className={`w-3.5 h-3.5 ${isYoutube ? "text-red-500" : ""}`} />
+          <span>YouTube / Shorts</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSelectedPlatform("instagram")}
+          className={`h-8 px-4 rounded-lg text-xs font-bold flex items-center gap-2 transition-all ${
+            !isYoutube
+              ? "bg-app-card text-app-text border border-app-border-strong shadow-sm"
+              : "text-app-muted hover:text-app-text"
+          }`}
+        >
+          <Instagram className={`w-3.5 h-3.5 ${!isYoutube ? "text-pink-500" : ""}`} />
+          <span>Instagram Reels</span>
+        </button>
+      </div>
+
+      {/* Studio Media Extraction Console */}
+      <div className="w-full max-w-2xl">
+        <div className="p-6 sm:p-8 rounded-2xl bg-app-surface/70 border border-app-border shadow-studio text-center">
+          <div
+            className={`w-12 h-12 mx-auto rounded-xl flex items-center justify-center border mb-4 ${
+              isYoutube
+                ? "bg-red-500/10 border-red-500/30 text-red-400"
+                : "bg-pink-500/10 border-pink-500/30 text-pink-400"
+            }`}
+          >
+            {isYoutube ? (
+              <Youtube className="w-6 h-6" />
+            ) : (
+              <Instagram className="w-6 h-6" />
+            )}
+          </div>
+
+          <h1 className="text-xl font-extrabold text-app-text tracking-tight">
+            {isYoutube ? "Extrator de Áudio do YouTube" : "Extrator de Áudio de Reels"}
+          </h1>
+          <p className="mt-1 text-xs text-app-muted">
+            Converte automaticamente via yt-dlp + FFmpeg e adiciona o som à sua biblioteca
+          </p>
+
+          <form onSubmit={handleStartImport} className="mt-6 space-y-3">
+            <div className="p-1.5 rounded-xl bg-app-bg border border-app-border-strong flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5 focus-within:border-app-accent transition-colors">
+              <div className="flex items-center flex-1 pl-3 gap-2">
+                <Link2 className="w-4 h-4 text-app-subtle shrink-0" />
+                <input
+                  type="url"
+                  value={urlInput}
+                  onChange={(e) => handleUrlChange(e.target.value)}
+                  placeholder={
+                    isYoutube
+                      ? "https://www.youtube.com/watch?v=..."
+                      : "https://www.instagram.com/reel/..."
+                  }
+                  className="w-full py-2 bg-transparent text-xs text-app-text font-mono placeholder:font-sans placeholder:text-app-subtle focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleProbeMetadata}
+                  disabled={isProbing || !urlInput.trim()}
+                  title="Inspecionar título e duração da URL"
+                  className="h-9 px-3 rounded-lg bg-app-surface hover:bg-app-hover disabled:opacity-35 border border-app-border text-xs font-semibold text-app-text flex items-center gap-1.5 transition-colors"
+                >
+                  {isProbing ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-app-accent" />
+                  ) : (
+                    <Search className="w-3.5 h-3.5 text-app-muted" />
+                  )}
+                  <span>Analisar</span>
+                </button>
+
+                <button
+                  type="submit"
+                  className="h-9 px-5 rounded-lg bg-app-accent hover:brightness-110 text-black font-bold text-xs flex items-center justify-center gap-1.5 shadow-lime transition-all"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Converter</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Codec Selector */}
+            <div className="flex items-center justify-center gap-2 pt-1">
+              <span className="text-[11px] text-app-subtle font-medium">
+                Formato de Saída:
+              </span>
+              <div className="inline-flex p-0.5 rounded-lg bg-app-bg border border-app-border">
+                {(["mp3", "wav", "flac"] as const).map((fmt) => {
+                  const active = targetFormat === fmt;
+                  return (
+                    <button
+                      key={fmt}
+                      type="button"
+                      onClick={() => setTargetFormat(fmt)}
+                      className={`px-3 py-1 rounded-md text-[11px] font-mono font-bold uppercase flex items-center gap-1 transition-all ${
+                        active
+                          ? "bg-app-card text-app-accent border border-app-border-strong"
+                          : "text-app-muted hover:text-app-text"
+                      }`}
+                    >
+                      {fmt === "mp3" ? (
+                        <Music className="w-3 h-3" />
+                      ) : (
+                        <FileAudio className="w-3 h-3" />
+                      )}
+                      <span>{fmt}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </form>
+
+          {/* Metadata Preview */}
+          {preview && (
+            <div className="mt-5 p-4 rounded-xl bg-app-card border border-app-accent/40 text-left space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-app-accent flex items-center gap-1">
+                  <Sparkles className="w-3 h-3" /> Mídia Pronta para Extração
+                </span>
+                <span className="text-[11px] font-mono text-app-muted">
+                  {formatDuration(preview.duration_seconds * 1000)}
+                </span>
+              </div>
+              <div className="text-xs font-bold text-app-text">
+                {preview.title}
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold uppercase tracking-wider text-app-subtle mb-1">
+                  Nome do Som na Biblioteca
+                </label>
+                <input
+                  type="text"
+                  value={customFilename}
+                  onChange={(e) => setCustomFilename(e.target.value)}
+                  className="w-full h-8 px-3 rounded-lg bg-app-bg border border-app-border text-xs text-app-text font-mono focus:outline-none focus:border-app-accent"
+                />
+              </div>
+            </div>
+          )}
+
+          {errorMessage && (
+            <div className="mt-4 p-3 rounded-xl bg-red-500/10 border border-red-500/30 flex items-center gap-2.5 text-left text-xs text-red-400">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{errorMessage}</span>
+            </div>
+          )}
+
+          {toolsStatus &&
+            (!toolsStatus.yt_dlp_available || !toolsStatus.ffmpeg_available) && (
+              <div className="mt-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-left text-[11px] text-amber-300">
+                Dependência externa pendente:{" "}
+                {!toolsStatus.yt_dlp_available && "yt-dlp "}
+                {!toolsStatus.ffmpeg_available && "FFmpeg "}(instale com{" "}
+                <code className="font-mono bg-black/30 px-1 rounded">
+                  winget install yt-dlp.yt-dlp
+                </code>
+                ).
+              </div>
+            )}
+        </div>
+
+        {/* Active Queue */}
+        {tasks.length > 0 && (
+          <div className="mt-6 space-y-2">
+            <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-app-subtle px-1">
+              Histórico da Sessão ({tasks.length})
+            </div>
+
+            {tasks.map((task) => {
+              const isRunning =
+                task.status === "downloading" ||
+                task.status === "converting" ||
+                task.status === "fetching";
+              return (
+                <div
+                  key={task.task_id}
+                  className="p-3.5 rounded-xl bg-app-card border border-app-border space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase bg-app-surface border border-app-border text-app-muted">
+                          .{task.format}
+                        </span>
+                        <span className="text-xs font-bold text-app-text truncate">
+                          {task.title}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-app-muted mt-0.5">
+                        {task.error_message || task.status_detail}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isRunning && (
+                        <button
+                          onClick={() => handleCancelTask(task.task_id)}
+                          className="h-7 px-2.5 rounded-md bg-red-500/15 hover:bg-red-500/25 text-red-400 text-[11px] font-semibold flex items-center gap-1"
+                        >
+                          <Square className="w-2.5 h-2.5 fill-current" />
+                          Cancelar
+                        </button>
+                      )}
+
+                      {task.status === "completed" && task.imported_sound && (
+                        <>
+                          <button
+                            onClick={() => onPlaySound(task.imported_sound!)}
+                            className="h-7 px-2.5 rounded-md bg-app-accent text-black text-[11px] font-bold flex items-center gap-1"
+                          >
+                            <Play className="w-3 h-3 fill-current" />
+                            Tocar
+                          </button>
+                          <button
+                            onClick={() =>
+                              openInEditor(task.imported_sound!.id)
+                            }
+                            className="h-7 px-2.5 rounded-md bg-app-surface hover:bg-app-hover border border-app-border text-[11px] font-semibold text-app-text flex items-center gap-1"
+                          >
+                            <AudioWaveform className="w-3 h-3 text-indigo-400" />
+                            Cortar
+                          </button>
+                        </>
+                      )}
+
+                      {task.status === "completed" && (
+                        <CheckCircle2 className="w-4 h-4 text-app-accent" />
+                      )}
+                      {task.status === "failed" && (
+                        <XCircle className="w-4 h-4 text-red-400" />
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="w-full h-1 rounded-full bg-app-bg overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-200 ${
+                        task.status === "failed" || task.status === "cancelled"
+                          ? "bg-red-500"
+                          : "bg-app-accent"
+                      }`}
+                      style={{ width: `${Math.max(4, task.progress_percent)}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

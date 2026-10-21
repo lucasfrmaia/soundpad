@@ -1,0 +1,106 @@
+import { create } from "zustand";
+import {
+  NavigationTab,
+  PlaybackVoiceStatus,
+  SortMode,
+  ViewMode,
+} from "@/types/soundpad";
+
+export interface ToastNotification {
+  id: string;
+  type: "success" | "error" | "info" | "warning";
+  title: string;
+  message?: string;
+}
+
+interface SoundpadUIState {
+  activeTab: NavigationTab;
+  selectedCollectionId: string | null;
+  isSidebarCompact: boolean;
+  searchQuery: string;
+  sortMode: SortMode;
+  viewMode: ViewMode;
+  editingSoundId: string | null;
+  expandedCardIds: Record<string, boolean>;
+  activeVoices: Record<string, PlaybackVoiceStatus>;
+  activeOutputDevice: string;
+  notifications: ToastNotification[];
+
+  setActiveTab: (tab: NavigationTab, collectionId?: string | null) => void;
+  toggleSidebarCompact: () => void;
+  setSearchQuery: (query: string) => void;
+  setSortMode: (mode: SortMode) => void;
+  setViewMode: (mode: ViewMode) => void;
+  openInEditor: (soundId: string) => void;
+  toggleCardControls: (soundId: string) => void;
+  setEngineSnapshot: (
+    voices: PlaybackVoiceStatus[],
+    outputDevice: string
+  ) => void;
+  pushNotification: (
+    n: Omit<ToastNotification, "id">
+  ) => void;
+  dismissNotification: (id: string) => void;
+}
+
+export const useSoundpadStore = create<SoundpadUIState>((set) => ({
+  activeTab: "all_sounds",
+  selectedCollectionId: null,
+  isSidebarCompact: false,
+  searchQuery: "",
+  sortMode: "custom_order",
+  viewMode: "grid",
+  editingSoundId: null,
+  expandedCardIds: {},
+  activeVoices: {},
+  activeOutputDevice: "CABLE Input (VB-Audio Virtual Cable)",
+  notifications: [],
+
+  setActiveTab: (tab, collectionId = null) =>
+    set({ activeTab: tab, selectedCollectionId: collectionId }),
+
+  toggleSidebarCompact: () =>
+    set((state) => ({ isSidebarCompact: !state.isSidebarCompact })),
+
+  setSearchQuery: (searchQuery) => set({ searchQuery }),
+
+  setSortMode: (sortMode) => set({ sortMode }),
+
+  setViewMode: (viewMode) => set({ viewMode }),
+
+  openInEditor: (soundId) =>
+    set({ editingSoundId: soundId, activeTab: "editor" }),
+
+  toggleCardControls: (soundId) =>
+    set((state) => ({
+      expandedCardIds: {
+        ...state.expandedCardIds,
+        [soundId]: !state.expandedCardIds[soundId],
+      },
+    })),
+
+  setEngineSnapshot: (voices, outputDevice) => {
+    const map: Record<string, PlaybackVoiceStatus> = {};
+    for (const v of voices) {
+      map[v.sound_id] = v;
+    }
+    set({ activeVoices: map, activeOutputDevice: outputDevice });
+  },
+
+  pushNotification: (n) => {
+    const id = crypto.randomUUID();
+    set((state) => ({
+      notifications: [...state.notifications.slice(-4), { ...n, id }],
+    }));
+    window.setTimeout(() => {
+      set((state) => ({
+        notifications: state.notifications.filter((item) => item.id !== id),
+      }));
+    }, 4200);
+  },
+
+  dismissNotification: (id) =>
+    set((state) => ({
+      notifications: state.notifications.filter((item) => item.id !== id),
+    })),
+}));
