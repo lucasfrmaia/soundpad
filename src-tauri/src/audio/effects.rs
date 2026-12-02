@@ -104,23 +104,35 @@ fn find_best_overlap_offset(
     corr_frames: usize,
 ) -> usize {
     let mut best_pos = min_pos;
-    let mut best_corr = f32::MIN;
+    let mut best_score = f32::MIN;
 
-    // Step by 2 frames for fast cross-correlation search
+    // Normalized cross-correlation prevents amplitude-spike bias and eliminates WSOLA clicks
+    let mut ref_energy = 1e-6f32;
+    for k in (0..corr_frames).step_by(2) {
+        let r_idx = (ref_pos + k) * 2;
+        if r_idx + 1 < input.len() {
+            let r = input[r_idx] + input[r_idx + 1];
+            ref_energy += r * r;
+        }
+    }
+
     let mut candidate = min_pos;
     while candidate <= max_pos {
-        let mut corr = 0.0f32;
+        let mut dot = 0.0f32;
+        let mut cand_energy = 1e-6f32;
         for k in (0..corr_frames).step_by(2) {
             let r_idx = (ref_pos + k) * 2;
             let c_idx = (candidate + k) * 2;
             if r_idx + 1 < input.len() && c_idx + 1 < input.len() {
                 let ref_mono = input[r_idx] + input[r_idx + 1];
                 let cand_mono = input[c_idx] + input[c_idx + 1];
-                corr += ref_mono * cand_mono;
+                dot += ref_mono * cand_mono;
+                cand_energy += cand_mono * cand_mono;
             }
         }
-        if corr > best_corr {
-            best_corr = corr;
+        let score = dot / (ref_energy * cand_energy).sqrt();
+        if score > best_score {
+            best_score = score;
             best_pos = candidate;
         }
         candidate += 2;

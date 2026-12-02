@@ -21,13 +21,18 @@ pub struct ActiveVoice {
     pub source_samples: Arc<Vec<f32>>,
     /// Active playback stereo buffer (either identical to source_samples when speed==1.0, or WSOLA-processed)
     pub processed_samples: Arc<Vec<f32>>,
+    /// Smooth crossfade state when swapping buffers live (prevents clicks/pops on speed change)
+    crossfade_old_samples: Option<Arc<Vec<f32>>>,
+    crossfade_old_cursor: usize,
+    crossfade_remaining: usize,
+    crossfade_total: usize,
     pub sample_rate: u32,
     pub frame_cursor: usize,
     pub current_gain: f32,
     pub target_gain: f32,
     pub speed_ratio: f32,
     pub is_paused: bool,
-    /// When Some(remaining_frames), applies a short 5ms fade-out before termination to prevent clicks
+    /// When Some(remaining_frames), applies a short 8ms fade-out before termination to prevent clicks
     pub fade_out_remaining: Option<usize>,
     pub fade_out_total: usize,
     pub finished: bool,
@@ -55,13 +60,17 @@ impl ActiveVoice {
             ))
         };
 
-        let fade_frames = ((sample_rate as usize) * 5 / 1000).max(64);
+        let fade_frames = ((sample_rate as usize) * 8 / 1000).max(96);
 
         Self {
             voice_id,
             sound_id,
             source_samples,
             processed_samples,
+            crossfade_old_samples: None,
+            crossfade_old_cursor: 0,
+            crossfade_remaining: 0,
+            crossfade_total: ((sample_rate as usize) * 16 / 1000).max(256),
             sample_rate,
             frame_cursor: 0,
             current_gain: clamped_gain,
@@ -79,11 +88,21 @@ impl ActiveVoice {
     }
 
     /// Updates WSOLA time-stretched buffer while preserving proportional playback position
+    /// and applying a click-free 16ms crossfade from the old buffer to the new buffer.
     pub fn set_speed(&mut self, new_speed: f32, new_processed: Arc<Vec<f32>>) {
+        let total_new = new_processed.len() / 2;
+        if total_new == 0 {
+            return;
+        }
         let total_old = (self.processed_samples.len() / 2).max(1);
         let progress_ratio = (self.frame_cursor as f64) / (total_old as f64);
-        let total_new = new_processed.len() / 2;
-        self.processed_samples = new_processed;
+
+        // Save outgoing buffer for smooth crossfade so there is ZERO pop/click
+        let old_samples = std::mem::replace(&mut self.processed_samples, new_processed);
+        self.crossfade_old_samples = Some(old_samples);
+        self.crossfade_old_cursor = self.frame_cursor;
+        self.crossfade_remaining = self.crossfade_total;
+
         self.frame_cursor = ((progress_ratio * (total_new as f64)).round() as usize)
             .min(total_new.saturating_sub(1));
         self.speed_ratio = new_speed.clamp(0.50, 2.00);
@@ -114,7 +133,7 @@ impl ActiveVoice {
         }
     }
 
-    /// Reads next stereo frame (left, right) with smooth gain ramping & click-free fade-out
+    /// Reads next stereo frame (left, right) with smooth gain ramping, speed-swap crossfade & click-free fade-out
     #[inline]
     pub fn next_stereo_frame(&mut self) -> Option<(f32, f32)> {
         if self.finished || self.is_paused {
@@ -127,14 +146,14 @@ impl ActiveVoice {
             return None;
         }
 
-        // Smooth gain interpolation to avoid zipper noise when moving slider
-        self.current_gain += (self.target_gain - self.current_gain) * 0.015;
+        // Smooth gain interpolation to avoid zipper noise when moving volume slider
+        self.current_gain += (self.target_gain - self.current_gain) * 0.008;
 
         let mut env = self.current_gain;
 
-        // Micro fade-in on first 64 frames
-        if self.frame_cursor < 64 {
-            env *= (self.frame_cursor as f32) / 64.0;
+        // Micro fade-in on first 96 frames
+        if self.frame_cursor < 96 {
+            env *= (self.frame_cursor as f32) / 96.0;
         }
 
         // Micro fade-out when stopping
@@ -148,8 +167,34 @@ impl ActiveVoice {
         }
 
         let idx = self.frame_cursor * 2;
-        let left = self.processed_samples[idx] * env;
-        let right = self.processed_samples[idx + 1] * env;
+        if idx + 1 >= self.processed_samples.len() {
+            self.finished = true;
+            return None;
+        }
+        let mut raw_l = self.processed_samples[idx];
+        let mut raw_r = self.processed_samples[idx + 1];
+
+        // Smoothly crossfade from previous speed buffer if a speed change just happened
+        if self.crossfade_remaining > 0 {
+            if let Some(ref old_buf) = self.crossfade_old_samples {
+                let old_idx = self.crossfade_old_cursor * 2;
+                if old_idx + 1 < old_buf.len() {
+                    let old_weight =
+                        (self.crossfade_remaining as f32) / (self.crossfade_total.max(1) as f32);
+                    let new_weight = 1.0 - old_weight;
+                    raw_l = old_buf[old_idx] * old_weight + raw_l * new_weight;
+                    raw_r = old_buf[old_idx + 1] * old_weight + raw_r * new_weight;
+                    self.crossfade_old_cursor += 1;
+                }
+            }
+            self.crossfade_remaining -= 1;
+            if self.crossfade_remaining == 0 {
+                self.crossfade_old_samples = None;
+            }
+        }
+
+        let left = raw_l * env;
+        let right = raw_r * env;
         self.frame_cursor += 1;
 
         if self.frame_cursor >= total_frames {

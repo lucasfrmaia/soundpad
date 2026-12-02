@@ -89,7 +89,8 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
     useSoundpadStore();
 
   const [apps, setApps] = useState<RunningAppInfo[]>([]);
-  const [loadingApps, setLoadingApps] = useState(false);
+  const [loadingApps, setLoadingApps] = useState(true);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [busyPid, setBusyPid] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [vbStatus, setVbStatus] = useState<VbCableStatus | null>(null);
@@ -111,6 +112,7 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
       });
     } finally {
       setLoadingApps(false);
+      setHasLoadedOnce(true);
     }
   }, [pushNotification]);
 
@@ -465,15 +467,37 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
           </div>
 
           <span className="text-xs text-app-subtle font-mono tabular-nums">
-            {filteredApps.length}{" "}
-            {filteredApps.length === 1
-              ? "programa encontrado"
-              : "programas encontrados"}
+            {!hasLoadedOnce
+              ? "Detectando programas abertos..."
+              : `${filteredApps.length} ${
+                  filteredApps.length === 1
+                    ? "programa encontrado"
+                    : "programas encontrados"
+                }`}
           </span>
         </div>
 
-        {/* Running Applications Grid */}
-        {filteredApps.length === 0 ? (
+        {/* Running Applications Grid / Smooth Initial Skeleton Loading */}
+        {!hasLoadedOnce ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="p-4 rounded-2xl bg-app-card border border-app-border flex flex-col justify-between gap-4 animate-pulse"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-app-hover shrink-0" />
+                  <div className="flex-1 space-y-2 pt-0.5">
+                    <div className="h-3.5 w-2/3 rounded-md bg-app-hover" />
+                    <div className="h-2.5 w-5/6 rounded-md bg-app-inset" />
+                    <div className="h-2 w-1/2 rounded-md bg-app-inset" />
+                  </div>
+                </div>
+                <div className="h-9 w-full rounded-xl bg-app-inset border border-app-border" />
+              </div>
+            ))}
+          </div>
+        ) : filteredApps.length === 0 ? (
           <div className="p-10 rounded-2xl bg-app-card border border-app-border text-center flex flex-col items-center">
             <AppWindow className="w-9 h-9 text-app-subtle mb-3" />
             <p className="text-sm font-bold text-app-text">

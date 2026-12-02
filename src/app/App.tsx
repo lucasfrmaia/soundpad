@@ -191,7 +191,6 @@ export const App: React.FC = () => {
       } else {
         await apiPlaySound(sound.id);
       }
-      queryClient.invalidateQueries({ queryKey: ["sounds"] });
     } catch (err) {
       pushNotification({
         type: "error",
@@ -203,12 +202,10 @@ export const App: React.FC = () => {
 
   const handleStopSound = async (soundId: string) => {
     await apiStopSound(soundId);
-    queryClient.invalidateQueries({ queryKey: ["sounds"] });
   };
 
   const handleStopAll = async () => {
     await apiStopAllSounds();
-    queryClient.invalidateQueries({ queryKey: ["sounds"] });
   };
 
   const handleToggleFavorite = async (sound: SoundRecord) => {
@@ -221,8 +218,20 @@ export const App: React.FC = () => {
     gain?: number,
     speed?: number
   ) => {
+    // Optimistically update React Query cache in-place without triggering a full list refetch
+    queryClient.setQueryData<SoundRecord[]>(["sounds"], (prev) => {
+      if (!prev) return prev;
+      return prev.map((s) =>
+        s.id === soundId
+          ? {
+              ...s,
+              volume_gain: gain !== undefined ? gain : s.volume_gain,
+              speed_ratio: speed !== undefined ? speed : s.speed_ratio,
+            }
+          : s
+      );
+    });
     await apiUpdateSoundGainAndSpeed(soundId, gain, speed);
-    queryClient.invalidateQueries({ queryKey: ["sounds"] });
   };
 
   const handleRenameSound = async (soundId: string, newTitle: string) => {

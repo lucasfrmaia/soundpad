@@ -20,16 +20,25 @@ export function useEngineSyncAndShortcuts(
   // Real-time playback state & post-playback volume/speed reset synchronization
   useEffect(() => {
     let active = true;
+    let inFlight = false;
+    const shouldInvalidateOnFinish =
+      settings !== undefined &&
+      (!settings.persist_individual_volume || !settings.persist_individual_speed);
+
     const tick = async () => {
+      if (inFlight) return;
+      inFlight = true;
       try {
         const snap = await apiGetPlaybackSnapshot();
         if (!active) return;
         setEngineSnapshot(snap.active_voices, snap.active_output_device);
-        if (snap.finished_sound_ids.length > 0) {
+        if (snap.finished_sound_ids.length > 0 && shouldInvalidateOnFinish) {
           queryClient.invalidateQueries({ queryKey: ["sounds"] });
         }
       } catch {
         // ignore transient polling error
+      } finally {
+        inFlight = false;
       }
     };
 
@@ -40,7 +49,12 @@ export function useEngineSyncAndShortcuts(
       active = false;
       window.clearInterval(interval);
     };
-  }, [queryClient, setEngineSnapshot]);
+  }, [
+    queryClient,
+    setEngineSnapshot,
+    settings?.persist_individual_volume,
+    settings?.persist_individual_speed,
+  ]);
 
   // Listen to Tauri file-watcher events ("library:updated")
   useEffect(() => {

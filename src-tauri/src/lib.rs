@@ -52,7 +52,14 @@ pub fn run() {
             if let Some(ref folder_str) = initial_settings.library_path {
                 let folder_path = PathBuf::from(folder_str);
                 if folder_path.exists() {
-                    let _ = scan_and_reconcile_directory(&db, &folder_path);
+                    let handle_scan = app.handle().clone();
+                    let db_scan = db.clone();
+                    let folder_scan = folder_path.clone();
+                    std::thread::spawn(move || {
+                        let _ = scan_and_reconcile_directory(&db_scan, &folder_scan);
+                        let _ = handle_scan.emit("library:updated", ());
+                    });
+
                     let handle = app.handle().clone();
                     let _ = watcher.watch_folder(folder_path, db.clone(), move || {
                         let _ = handle.emit("library:updated", ());

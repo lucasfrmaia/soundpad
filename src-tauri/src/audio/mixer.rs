@@ -77,6 +77,12 @@ impl AudioMixer {
         }
     }
 
+    pub fn is_sound_playing(&self, sound_id: &str) -> bool {
+        self.voices
+            .iter()
+            .any(|v| v.sound_id == sound_id && !v.finished && v.fade_out_remaining.is_none())
+    }
+
     pub fn update_sound_gain(&mut self, sound_id: &str, gain: f32) {
         for v in &mut self.voices {
             if v.sound_id == sound_id && !v.finished {

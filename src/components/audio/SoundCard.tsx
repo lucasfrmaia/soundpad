@@ -111,6 +111,15 @@ export const SoundCard: React.FC<SoundCardProps> = ({
 
   const menuRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const speedTimerRef = useRef<number | null>(null);
+  const gainTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (speedTimerRef.current !== null) window.clearTimeout(speedTimerRef.current);
+      if (gainTimerRef.current !== null) window.clearTimeout(gainTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     setLocalGain(Math.min(2, sound.volume_gain));
@@ -208,13 +217,26 @@ export const SoundCard: React.FC<SoundCardProps> = ({
     const pct = Math.max(0, Math.min(200, Math.round(value * 100)));
     const gain = pct / 100;
     setLocalGain(gain);
-    onChangeGainAndSpeed(sound.id, gain, undefined);
+    if (gainTimerRef.current !== null) {
+      window.clearTimeout(gainTimerRef.current);
+    }
+    gainTimerRef.current = window.setTimeout(() => {
+      gainTimerRef.current = null;
+      onChangeGainAndSpeed(sound.id, gain, undefined);
+    }, 20);
   };
 
   const changeSpeed = (value: number) => {
     const speed = Number(Math.max(0.5, Math.min(2, value)).toFixed(2));
     setLocalSpeed(speed);
-    onChangeGainAndSpeed(sound.id, undefined, speed);
+    // Debounce WSOLA recalculation while dragging slider to prevent clicks/pops & CPU spikes
+    if (speedTimerRef.current !== null) {
+      window.clearTimeout(speedTimerRef.current);
+    }
+    speedTimerRef.current = window.setTimeout(() => {
+      speedTimerRef.current = null;
+      onChangeGainAndSpeed(sound.id, undefined, speed);
+    }, 85);
   };
 
   const gainPercent = Math.max(0, Math.min(200, Math.round(localGain * 100)));

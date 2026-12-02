@@ -74,38 +74,58 @@ pub fn select_or_change_library_folder(
 }
 
 #[tauri::command]
-pub fn list_library_sounds(state: State<'_, AppState>) -> AppResult<Vec<SoundRecord>> {
-    let settings = state.db.load_settings()?;
-    if let Some(ref folder) = settings.library_path {
-        let path = Path::new(folder);
-        if path.exists() {
-            return scan_and_reconcile_directory(&state.db, path);
+pub async fn list_library_sounds(state: State<'_, AppState>) -> AppResult<Vec<SoundRecord>> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        // Fast DB read (< 1ms). Only scan disk on first load if DB has zero records;
+        // subsequent folder updates are handled automatically by LibraryWatcher & rescan_library.
+        let sounds = db.list_sounds()?;
+        if sounds.is_empty() {
+            let settings = db.load_settings()?;
+            if let Some(ref folder) = settings.library_path {
+                let path = Path::new(folder);
+                if path.exists() {
+                    return scan_and_reconcile_directory(&db, path);
+                }
+            }
         }
-    }
-    state.db.list_sounds()
+        Ok(sounds)
+    })
+    .await
+    .map_err(|e| AppError::Io(format!("Falha na tarefa de listagem: {e}")))?
 }
 
 #[tauri::command]
-pub fn rescan_library(state: State<'_, AppState>) -> AppResult<Vec<SoundRecord>> {
-    let settings = state.db.load_settings()?;
-    if let Some(ref folder) = settings.library_path {
-        scan_and_reconcile_directory(&state.db, Path::new(folder))
-    } else {
-        state.db.list_sounds()
-    }
+pub async fn rescan_library(state: State<'_, AppState>) -> AppResult<Vec<SoundRecord>> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let settings = db.load_settings()?;
+        if let Some(ref folder) = settings.library_path {
+            scan_and_reconcile_directory(&db, Path::new(folder))
+        } else {
+            db.list_sounds()
+        }
+    })
+    .await
+    .map_err(|e| AppError::Io(format!("Falha ao reescanear pasta: {e}")))?
 }
 
 #[tauri::command]
-pub fn import_audio_files(
+pub async fn import_audio_files(
     state: State<'_, AppState>,
     file_paths: Vec<String>,
 ) -> AppResult<Vec<SoundRecord>> {
-    let settings = state.db.load_settings()?;
-    let folder = settings.library_path.ok_or_else(|| {
-        AppError::Validation("Selecione primeiro uma pasta padrão para a biblioteca.".into())
-    })?;
-    let paths: Vec<PathBuf> = file_paths.into_iter().map(PathBuf::from).collect();
-    copy_files_into_library(&state.db, Path::new(&folder), &paths)
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let settings = db.load_settings()?;
+        let folder = settings.library_path.ok_or_else(|| {
+            AppError::Validation("Selecione primeiro uma pasta padrão para a biblioteca.".into())
+        })?;
+        let paths: Vec<PathBuf> = file_paths.into_iter().map(PathBuf::from).collect();
+        copy_files_into_library(&db, Path::new(&folder), &paths)
+    })
+    .await
+    .map_err(|e| AppError::Io(format!("Falha ao importar arquivos: {e}")))?
 }
 
 // ---------------------------------------------------------------------------
@@ -122,26 +142,29 @@ pub fn toggle_favorite(
 }
 
 #[tauri::command]
-pub fn update_sound_gain_and_speed(
+pub async fn update_sound_gain_and_speed(
     state: State<'_, AppState>,
     sound_id: String,
     volume_gain: Option<f32>,
     speed_ratio: Option<f32>,
 ) -> AppResult<SoundRecord> {
-    let updated = state
-        .db
-        .update_sound_params(&sound_id, volume_gain, speed_ratio)?;
+    let db = state.db.clone();
+    let engine = state.engine.clone();
 
-    if let Some(g) = volume_gain {
-        state.engine.set_live_gain(&sound_id, g);
-    }
-    if let Some(s) = speed_ratio {
-        let _ = state
-            .engine
-            .set_live_speed(&sound_id, Path::new(&updated.file_path), s);
-    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let updated = db.update_sound_params(&sound_id, volume_gain, speed_ratio)?;
 
-    Ok(updated)
+        if let Some(g) = volume_gain {
+            engine.set_live_gain(&sound_id, g);
+        }
+        if let Some(s) = speed_ratio {
+            let _ = engine.set_live_speed(&sound_id, Path::new(&updated.file_path), s);
+        }
+
+        Ok(updated)
+    })
+    .await
+    .map_err(|e| AppError::Io(format!("Falha ao atualizar parâmetros de áudio: {e}")))?
 }
 
 #[tauri::command]
@@ -208,8 +231,14 @@ pub fn open_sound_file_location(state: State<'_, AppState>, sound_id: String) ->
 
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
+        // Canonicalize and strip \\?\ verbatim prefix, normalize backslashes, and pass raw_arg
+        // so explorer.exe never receives a broken quoted "/select,..." token (which opens Documents!)
+        let resolved = std::fs::canonicalize(&path).unwrap_or(path);
+        let raw_str = resolved.to_string_lossy().replace('/', "\\");
+        let clean_win_path = raw_str.strip_prefix(r"\\?\").unwrap_or(&raw_str);
         let _ = Command::new("explorer.exe")
-            .arg(format!("/select,{}", sound.file_path))
+            .raw_arg(format!("/select,\"{}\"", clean_win_path))
             .spawn();
     }
 
@@ -261,28 +290,35 @@ pub fn toggle_sound_collection(
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-pub fn play_sound(
+pub async fn play_sound(
     state: State<'_, AppState>,
     sound_id: String,
     override_gain: Option<f32>,
     override_speed: Option<f32>,
 ) -> AppResult<PlaybackVoiceStatus> {
-    let sound = state.db.get_sound(&sound_id)?;
-    let path = Path::new(&sound.file_path);
-    if !path.exists() {
-        let _ = state.db.mark_missing_by_path(&sound.file_path);
-        return Err(AppError::NotFound(format!(
-            "O arquivo '{}' não foi encontrado no disco.",
-            sound.file_name
-        )));
-    }
+    let db = state.db.clone();
+    let engine = state.engine.clone();
 
-    let gain = override_gain.unwrap_or(sound.volume_gain);
-    let speed = override_speed.unwrap_or(sound.speed_ratio);
+    tauri::async_runtime::spawn_blocking(move || {
+        let sound = db.get_sound(&sound_id)?;
+        let path = Path::new(&sound.file_path);
+        if !path.exists() {
+            let _ = db.mark_missing_by_path(&sound.file_path);
+            return Err(AppError::NotFound(format!(
+                "O arquivo '{}' não foi encontrado no disco.",
+                sound.file_name
+            )));
+        }
 
-    let status = state.engine.play_sound(&sound_id, path, gain, speed)?;
-    let _ = state.db.increment_play_count(&sound_id);
-    Ok(status)
+        let gain = override_gain.unwrap_or(sound.volume_gain);
+        let speed = override_speed.unwrap_or(sound.speed_ratio);
+
+        let status = engine.play_sound(&sound_id, path, gain, speed)?;
+        let _ = db.increment_play_count(&sound_id);
+        Ok(status)
+    })
+    .await
+    .map_err(|e| AppError::Io(format!("Falha ao reproduzir áudio: {e}")))?
 }
 
 #[tauri::command]
@@ -435,18 +471,27 @@ pub fn update_app_capture_window_indicator(app: &AppHandle, active_app_name: Opt
 }
 
 #[tauri::command]
-pub fn list_running_audio_apps() -> AppResult<Vec<RunningAppInfo>> {
-    enumerate_running_apps()
+pub async fn list_running_audio_apps() -> AppResult<Vec<RunningAppInfo>> {
+    tauri::async_runtime::spawn_blocking(enumerate_running_apps)
+        .await
+        .map_err(|e| AppError::Io(format!("Falha ao enumerar aplicativos: {e}")))?
 }
 
 #[tauri::command]
-pub fn start_app_audio_capture(
+pub async fn start_app_audio_capture(
     app: AppHandle,
     state: State<'_, AppState>,
     pid: u32,
     app_name: String,
 ) -> AppResult<AppCaptureStatus> {
-    let status = state.engine.start_app_capture(pid, app_name.clone())?;
+    let engine = state.engine.clone();
+    let app_name_for_engine = app_name.clone();
+    let status = tauri::async_runtime::spawn_blocking(move || {
+        engine.start_app_capture(pid, app_name_for_engine)
+    })
+    .await
+    .map_err(|e| AppError::Io(format!("Falha ao iniciar captura do aplicativo: {e}")))??;
+
     if status.active {
         update_app_capture_window_indicator(&app, Some(&app_name));
     }
@@ -493,17 +538,25 @@ pub fn check_external_tools(state: State<'_, AppState>) -> AppResult<ExternalToo
 }
 
 #[tauri::command]
-pub fn install_yt_dlp(state: State<'_, AppState>) -> AppResult<ExternalToolStatus> {
-    state.downloads.install_yt_dlp()?;
-    Ok(state.downloads.check_tools())
+pub async fn install_yt_dlp(state: State<'_, AppState>) -> AppResult<ExternalToolStatus> {
+    let downloads = state.downloads.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        downloads.install_yt_dlp()?;
+        Ok(downloads.check_tools())
+    })
+    .await
+    .map_err(|e| AppError::Io(format!("Falha ao instalar yt-dlp: {e}")))?
 }
 
 #[tauri::command]
-pub fn probe_media_url(
+pub async fn probe_media_url(
     state: State<'_, AppState>,
     url: String,
 ) -> AppResult<MediaMetadataPreview> {
-    state.downloads.probe_url_metadata(&url)
+    let downloads = state.downloads.clone();
+    tauri::async_runtime::spawn_blocking(move || downloads.probe_url_metadata(&url))
+        .await
+        .map_err(|e| AppError::Io(format!("Falha ao analisar URL: {e}")))?
 }
 
 #[tauri::command]
@@ -548,11 +601,14 @@ pub fn list_download_tasks(state: State<'_, AppState>) -> AppResult<Vec<Download
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-pub fn load_waveform_for_editor(
+pub async fn load_waveform_for_editor(
     state: State<'_, AppState>,
     sound_id: String,
 ) -> AppResult<EditorWaveformPayload> {
-    load_editor_waveform(&state.db, &sound_id)
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || load_editor_waveform(&db, &sound_id))
+        .await
+        .map_err(|e| AppError::Io(format!("Falha ao carregar waveform: {e}")))?
 }
 
 #[tauri::command]
@@ -564,39 +620,50 @@ pub fn split_editor_clips(
 }
 
 #[tauri::command]
-pub fn preview_editor_timeline(
+pub async fn preview_editor_timeline(
     state: State<'_, AppState>,
     sound_id: String,
     clips: Vec<TimelineClip>,
     start_frame: Option<usize>,
 ) -> AppResult<PlaybackVoiceStatus> {
-    let sound = state.db.get_sound(&sound_id)?;
-    let timeline_sr = sound.sample_rate.max(44100);
-    let engine_sr = state.engine.current_sample_rate();
-    let buffer = build_preview_buffer(
-        Path::new(&sound.file_path),
-        timeline_sr,
-        engine_sr,
-        &clips,
-        start_frame.unwrap_or(0),
-    )?;
-    state.engine.stop_all();
-    let status = state
-        .engine
-        .play_raw_samples(&format!("editor_preview_{sound_id}"), buffer, engine_sr, 1.0, 1.0);
-    Ok(status)
+    let db = state.db.clone();
+    let engine = state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let sound = db.get_sound(&sound_id)?;
+        let timeline_sr = sound.sample_rate.max(44100);
+        let engine_sr = engine.current_sample_rate();
+        let buffer = build_preview_buffer(
+            Path::new(&sound.file_path),
+            timeline_sr,
+            engine_sr,
+            &clips,
+            start_frame.unwrap_or(0),
+        )?;
+        engine.stop_all();
+        let status =
+            engine.play_raw_samples(&format!("editor_preview_{sound_id}"), buffer, engine_sr, 1.0, 1.0);
+        Ok(status)
+    })
+    .await
+    .map_err(|e| AppError::Io(format!("Falha ao reproduzir prévia: {e}")))?
 }
 
 #[tauri::command]
-pub fn export_editor_audio(
+pub async fn export_editor_audio(
     state: State<'_, AppState>,
     sound_id: String,
     clips: Vec<TimelineClip>,
     replace_original: bool,
     new_title: Option<String>,
 ) -> AppResult<SoundRecord> {
-    let current = state.db.get_sound(&sound_id)?;
-    state.engine.stop_all();
-    state.engine.invalidate_cache(Path::new(&current.file_path));
-    export_edited_timeline(&state.db, &sound_id, &clips, replace_original, new_title)
+    let db = state.db.clone();
+    let engine = state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let current = db.get_sound(&sound_id)?;
+        engine.stop_all();
+        engine.invalidate_cache(Path::new(&current.file_path));
+        export_edited_timeline(&db, &sound_id, &clips, replace_original, new_title)
+    })
+    .await
+    .map_err(|e| AppError::Io(format!("Falha ao exportar áudio: {e}")))?
 }

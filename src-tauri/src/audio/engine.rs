@@ -1,6 +1,6 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread;
 use crossbeam_channel::{unbounded, Sender};
@@ -47,6 +47,8 @@ pub struct AudioEngine {
     mic_gain_bits: Arc<AtomicU32>,
     app_capture_queue: Arc<Mutex<VecDeque<f32>>>,
     app_capture: AppAudioCapture,
+    speed_generations: Mutex<HashMap<String, u64>>,
+    speed_gen_counter: AtomicU64,
 }
 
 impl AudioEngine {
@@ -246,6 +248,8 @@ impl AudioEngine {
             mic_gain_bits,
             app_capture_queue,
             app_capture,
+            speed_generations: Mutex::new(HashMap::new()),
+            speed_gen_counter: AtomicU64::new(1),
         }
     }
 
@@ -332,6 +336,17 @@ impl AudioEngine {
     }
 
     pub fn set_live_speed(&self, sound_id: &str, file_path: &Path, speed: f32) -> AppResult<()> {
+        // Skip expensive WSOLA computation completely if this sound is not currently playing!
+        if !self.mixer.lock().is_sound_playing(sound_id) {
+            return Ok(());
+        }
+
+        // Tag this request with a monotonic generation so rapid slider drags only apply the latest speed
+        let gen = self.speed_gen_counter.fetch_add(1, Ordering::SeqCst);
+        self.speed_generations
+            .lock()
+            .insert(sound_id.to_string(), gen);
+
         let target_sr = *self.sample_rate.lock();
         let decoded = self.cache.get_or_decode(file_path, target_sr)?;
         let stretched = if (speed - 1.0).abs() < 0.005 {
@@ -339,9 +354,20 @@ impl AudioEngine {
         } else {
             Arc::new(wsola_time_stretch_stereo(&decoded.samples, target_sr, speed))
         };
-        self.mixer
+
+        // Only apply if no newer speed change superseded this one while WSOLA was computing
+        let is_latest = self
+            .speed_generations
             .lock()
-            .update_sound_speed(sound_id, speed, stretched);
+            .get(sound_id)
+            .copied()
+            .unwrap_or(0)
+            == gen;
+        if is_latest {
+            self.mixer
+                .lock()
+                .update_sound_speed(sound_id, speed, stretched);
+        }
         Ok(())
     }
 
