@@ -15,13 +15,16 @@ import {
   AlertCircle,
   Square,
   Link2,
+  FolderOpen,
 } from "lucide-react";
 import {
   apiCancelMediaDownload,
   apiCheckExternalTools,
+  apiInstallYtDlp,
   apiListDownloadTasks,
   apiProbeMediaUrl,
   apiStartMediaDownload,
+  isTauriRuntime,
 } from "@/services/soundpadApi";
 import { useSoundpadStore } from "@/stores/useSoundpadStore";
 import {
@@ -33,11 +36,13 @@ import {
 import { formatDuration } from "@/utils/format";
 
 interface MediaDownloaderViewProps {
+  libraryPath: string | null;
   onSoundImported: (sound?: SoundRecord) => void;
   onPlaySound: (sound: SoundRecord) => void;
 }
 
 export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
+  libraryPath,
   onSoundImported,
   onPlaySound,
 }) => {
@@ -47,14 +52,22 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
   const [urlInput, setUrlInput] = useState("");
   const [targetFormat, setTargetFormat] = useState<"mp3" | "wav" | "flac">("mp3");
   const [customFilename, setCustomFilename] = useState("");
+  const [downloadFolder, setDownloadFolder] = useState(libraryPath || "");
   const [preview, setPreview] = useState<MediaMetadataPreview | null>(null);
   const [isProbing, setIsProbing] = useState(false);
+  const [isInstallingYtDlp, setIsInstallingYtDlp] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [tasks, setTasks] = useState<DownloadTaskStatus[]>([]);
   const [toolsStatus, setToolsStatus] = useState<ExternalToolStatus | null>(null);
 
   const openInEditor = useSoundpadStore((s) => s.openInEditor);
   const pushNotification = useSoundpadStore((s) => s.pushNotification);
+
+  useEffect(() => {
+    if (libraryPath && !downloadFolder) {
+      setDownloadFolder(libraryPath);
+    }
+  }, [libraryPath, downloadFolder]);
 
   useEffect(() => {
     apiCheckExternalTools()
@@ -128,6 +141,41 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
     }
   };
 
+  const handlePickDownloadFolder = async () => {
+    if (!isTauriRuntime()) return;
+    try {
+      const { open: openDialog } = await import("@tauri-apps/plugin-dialog");
+      const selected = await openDialog({
+        directory: true,
+        multiple: false,
+        title: "Escolher Pasta de Destino dos Áudios Baixados",
+      });
+      if (typeof selected === "string" && selected.trim()) {
+        setDownloadFolder(selected.trim());
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleInstallYtDlp = async () => {
+    setIsInstallingYtDlp(true);
+    setErrorMessage(null);
+    try {
+      const nextTools = await apiInstallYtDlp();
+      setToolsStatus(nextTools);
+      pushNotification({
+        type: "success",
+        title: "yt-dlp instalado automaticamente!",
+        message: "Você já pode baixar áudios do YouTube e Instagram.",
+      });
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsInstallingYtDlp(false);
+    }
+  };
+
   const handleStartImport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!urlInput.trim()) {
@@ -140,7 +188,8 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
       const task = await apiStartMediaDownload(
         urlInput.trim(),
         customFilename.trim() || preview?.title,
-        targetFormat
+        targetFormat,
+        downloadFolder.trim() || libraryPath || undefined
       );
       setTasks((prev) => [task, ...prev]);
       setUrlInput("");
@@ -287,6 +336,32 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
                 })}
               </div>
             </div>
+            {/* Destination Folder Selector */}
+            <div className="pt-2 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-app-inset border border-app-border text-left">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <FolderOpen className="w-3.5 h-3.5 text-app-accent shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-app-subtle block leading-none">
+                    Salvar áudio na pasta
+                  </span>
+                  <span
+                    title={downloadFolder || libraryPath || "Pasta padrão da biblioteca"}
+                    className="text-[11px] font-mono text-app-text truncate block mt-0.5"
+                  >
+                    {downloadFolder || libraryPath || "Selecione uma pasta..."}
+                  </span>
+                </div>
+              </div>
+              {isTauriRuntime() && (
+                <button
+                  type="button"
+                  onClick={handlePickDownloadFolder}
+                  className="h-7 px-2.5 rounded-lg bg-app-card hover:bg-app-hover border border-app-border text-[11px] font-semibold text-app-text shrink-0 transition-colors"
+                >
+                  Alterar pasta...
+                </button>
+              )}
+            </div>
           </form>
 
           {/* Metadata Preview */}
@@ -326,14 +401,34 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
 
           {toolsStatus &&
             (!toolsStatus.yt_dlp_available || !toolsStatus.ffmpeg_available) && (
-              <div className="mt-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-left text-[11px] text-amber-300">
-                Dependência externa pendente:{" "}
-                {!toolsStatus.yt_dlp_available && "yt-dlp "}
-                {!toolsStatus.ffmpeg_available && "FFmpeg "}(instale com{" "}
-                <code className="font-mono bg-black/30 px-1 rounded">
-                  winget install yt-dlp.yt-dlp
-                </code>
-                ).
+              <div className="mt-4 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-3 text-left text-[11px] text-amber-200">
+                <div>
+                  <span className="font-bold">Dependência pendente: </span>
+                  {!toolsStatus.yt_dlp_available && "yt-dlp "}
+                  {!toolsStatus.ffmpeg_available && "FFmpeg "}
+                  {!toolsStatus.yt_dlp_available && (
+                    <span className="text-amber-200/80">
+                      (no instalador já vem incluído automaticamente, ou clique ao lado para instalar agora).
+                    </span>
+                  )}
+                </div>
+                {!toolsStatus.yt_dlp_available && isTauriRuntime() && (
+                  <button
+                    type="button"
+                    disabled={isInstallingYtDlp}
+                    onClick={handleInstallYtDlp}
+                    className="h-8 px-3 rounded-lg bg-app-accent-bright text-[#090c05] font-extrabold text-[11px] flex items-center gap-1.5 shrink-0 shadow-lime"
+                  >
+                    {isInstallingYtDlp ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {isInstallingYtDlp ? "Instalando..." : "Instalar yt-dlp agora"}
+                    </span>
+                  </button>
+                )}
               </div>
             )}
         </div>

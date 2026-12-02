@@ -493,6 +493,12 @@ pub fn check_external_tools(state: State<'_, AppState>) -> AppResult<ExternalToo
 }
 
 #[tauri::command]
+pub fn install_yt_dlp(state: State<'_, AppState>) -> AppResult<ExternalToolStatus> {
+    state.downloads.install_yt_dlp()?;
+    Ok(state.downloads.check_tools())
+}
+
+#[tauri::command]
 pub fn probe_media_url(
     state: State<'_, AppState>,
     url: String,
@@ -506,11 +512,18 @@ pub fn start_media_download(
     url: String,
     custom_title: Option<String>,
     target_format: String,
+    target_folder: Option<String>,
 ) -> AppResult<DownloadTaskStatus> {
     let settings = state.db.load_settings()?;
-    let folder = settings.library_path.ok_or_else(|| {
-        AppError::Validation("Configure primeiro a pasta padrão da biblioteca antes de baixar.".into())
-    })?;
+    let folder = target_folder
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or(settings.library_path)
+        .ok_or_else(|| {
+            AppError::Validation(
+                "Selecione primeiro uma pasta de destino para salvar o áudio baixado.".into(),
+            )
+        })?;
     state.downloads.start_download(
         state.db.clone(),
         PathBuf::from(folder),

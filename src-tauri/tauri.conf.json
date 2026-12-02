@@ -31,6 +31,9 @@
     "targets": "all",
     "icon": [
       "icons/icon.ico"
+    ],
+    "resources": [
+      "resources/bin/yt-dlp.exe"
     ]
   }
 }

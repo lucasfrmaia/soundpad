@@ -440,6 +440,7 @@ export const App: React.FC = () => {
             />
           ) : activeTab === "downloader" ? (
             <MediaDownloaderView
+              libraryPath={effectiveSettings.library_path}
               onSoundImported={() => {
                 queryClient.invalidateQueries({ queryKey: ["sounds"] });
               }}

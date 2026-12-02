@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use parking_lot::Mutex;
@@ -67,12 +67,29 @@ impl DownloadManager {
             bin_name.to_string()
         };
 
+        // 1. User-local AppData bin directory (%LOCALAPPDATA%\VortexSoundpad\bin)
         let local_candidate = self.bin_dir.join(&exe_name);
         if local_candidate.exists() {
             return Some(local_candidate);
         }
 
-        // Check system PATH via explicit version invocation
+        // 2. Bundled Tauri installer resource directories next to the executable
+        if let Ok(current_exe) = std::env::current_exe() {
+            if let Some(exe_dir) = current_exe.parent() {
+                let bundled_candidates = [
+                    exe_dir.join("resources").join("bin").join(&exe_name),
+                    exe_dir.join("bin").join(&exe_name),
+                    exe_dir.join(&exe_name),
+                ];
+                for candidate in bundled_candidates {
+                    if candidate.exists() {
+                        return Some(candidate);
+                    }
+                }
+            }
+        }
+
+        // 3. Check system PATH via explicit version invocation
         let mut cmd = Command::new(&exe_name);
         cmd.arg("--version")
             .stdout(Stdio::null())
@@ -88,6 +105,53 @@ impl DownloadManager {
         }
 
         None
+    }
+
+    /// Automatically downloads the official standalone `yt-dlp.exe` binary into AppData\VortexSoundpad\bin
+    pub fn install_yt_dlp(&self) -> AppResult<String> {
+        let _ = std::fs::create_dir_all(&self.bin_dir);
+        let dest = self.bin_dir.join(if cfg!(windows) {
+            "yt-dlp.exe"
+        } else {
+            "yt-dlp"
+        });
+
+        let url = if cfg!(windows) {
+            "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
+        } else {
+            "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
+        };
+
+        let mut cmd = Command::new("curl.exe");
+        cmd.args([
+            "-L",
+            "--fail",
+            "--silent",
+            "--show-error",
+            "-o",
+            &dest.to_string_lossy(),
+            url,
+        ]);
+
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
+
+        let out = cmd
+            .output()
+            .map_err(|e| AppError::Download(format!("Erro ao baixar yt-dlp automaticamente: {e}")))?;
+
+        if !out.status.success() || !dest.exists() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            return Err(AppError::Download(format!(
+                "Não foi possível baixar yt-dlp automaticamente: {}",
+                err.trim()
+            )));
+        }
+
+        Ok(dest.to_string_lossy().to_string())
     }
 
     pub fn check_tools(&self) -> ExternalToolStatus {
@@ -134,7 +198,7 @@ impl DownloadManager {
         let platform = Self::detect_platform_and_validate(url)?;
         let yt_dlp = self.resolve_binary("yt-dlp").ok_or_else(|| {
             AppError::Download(
-                "O utilitário 'yt-dlp' não foi encontrado no sistema. Instale-o via Winget ('winget install yt-dlp.yt-dlp') ou clique em Instalar Dependência nas Configurações.".into(),
+                "O utilitário 'yt-dlp' não foi encontrado. Clique em 'Instalar yt-dlp' para baixar automaticamente.".into(),
             )
         })?;
 
@@ -143,6 +207,8 @@ impl DownloadManager {
             "--dump-single-json",
             "--no-playlist",
             "--no-warnings",
+            "--encoding",
+            "utf-8",
             "--",
             url.trim(),
         ]);
@@ -201,10 +267,42 @@ impl DownloadManager {
         })
     }
 
+    fn fetch_video_title_quick(yt_dlp: &PathBuf, url: &str) -> Option<String> {
+        let mut cmd = Command::new(yt_dlp);
+        cmd.args([
+            "--print",
+            "title",
+            "--no-playlist",
+            "--no-warnings",
+            "--encoding",
+            "utf-8",
+            "--",
+            url,
+        ]);
+
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
+
+        let output = cmd.output().ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let raw = String::from_utf8_lossy(&output.stdout);
+        let first_line = raw.lines().find(|l| !l.trim().is_empty())?.trim();
+        if first_line.is_empty() {
+            None
+        } else {
+            Some(first_line.to_string())
+        }
+    }
+
     pub fn start_download(
         &self,
         db: Arc<Database>,
-        library_folder: PathBuf,
+        target_folder: PathBuf,
         url: String,
         custom_title: Option<String>,
         target_format: String,
@@ -212,9 +310,10 @@ impl DownloadManager {
         let platform = Self::detect_platform_and_validate(&url)?;
         let yt_dlp = self.resolve_binary("yt-dlp").ok_or_else(|| {
             AppError::Download(
-                "Executável 'yt-dlp' não encontrado. Instale com 'winget install yt-dlp.yt-dlp'.".into(),
+                "Executável 'yt-dlp' não encontrado. Clique em 'Instalar yt-dlp' na tela de downloads.".into(),
             )
         })?;
+        let ffmpeg_bin = self.resolve_binary("ffmpeg");
 
         let format_clean = match target_format.to_lowercase().as_str() {
             "wav" => "wav",
@@ -223,21 +322,24 @@ impl DownloadManager {
         }
         .to_string();
 
+        let explicit_title = custom_title
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
         let task_id = uuid::Uuid::new_v4().to_string();
-        let display_title = custom_title
+        let initial_title = explicit_title
             .clone()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| "Baixando mídia...".to_string());
+            .unwrap_or_else(|| "Obtendo título do vídeo...".to_string());
 
         let initial_status = DownloadTaskStatus {
             task_id: task_id.clone(),
             url: url.trim().to_string(),
             platform: platform.clone(),
-            title: display_title.clone(),
+            title: initial_title,
             format: format_clean.clone(),
             progress_percent: 2.0,
-            status: "downloading".to_string(),
-            status_detail: "Iniciando extração segura com yt-dlp...".to_string(),
+            status: "fetching".to_string(),
+            status_detail: "Obtendo informações do vídeo...".to_string(),
             imported_sound: None,
             error_message: None,
         };
@@ -248,14 +350,47 @@ impl DownloadManager {
 
         let tasks_ref = self.tasks.clone();
         let children_ref = self.children.clone();
-        let task_id_Worker = task_id.clone();
+        let task_id_worker = task_id.clone();
         let url_clean = url.trim().to_string();
 
         std::thread::spawn(move || {
-            let _ = std::fs::create_dir_all(&library_folder);
-            let safe_stem = sanitize_filename(&display_title);
-            let dummy = library_folder.join(format!("{}.{}", safe_stem, format_clean));
-            let final_dest = resolve_non_conflicting_path(&library_folder, &dummy);
+            let _ = std::fs::create_dir_all(&target_folder);
+
+            // Always resolve the real video title when user didn't type a custom name
+            let resolved_title = match explicit_title {
+                Some(t) => t,
+                None => Self::fetch_video_title_quick(&yt_dlp, &url_clean)
+                    .unwrap_or_else(|| "Áudio Importado".to_string()),
+            };
+
+            // Check if cancelled during metadata fetch
+            if tasks_ref
+                .lock()
+                .get(&task_id_worker)
+                .map(|t| t.status == "cancelled")
+                .unwrap_or(false)
+            {
+                return;
+            }
+
+            if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
+                t.title = resolved_title.clone();
+                t.status = "downloading".into();
+                t.progress_percent = 5.0;
+                t.status_detail = format!("Baixando em {}...", target_folder.display());
+            }
+
+            let safe_stem = sanitize_filename(&resolved_title);
+            let dummy = target_folder.join(format!("{}.{}", safe_stem, format_clean));
+            let final_dest = resolve_non_conflicting_path(&target_folder, &dummy);
+
+            // Build output template `<dest_without_ext>.%(ext)s` safely even if video title contains dots
+            let final_dest_str = final_dest.to_string_lossy().to_string();
+            let suffix = format!(".{}", format_clean);
+            let base_no_ext = final_dest_str
+                .strip_suffix(&suffix)
+                .unwrap_or(&final_dest_str);
+            let output_template = format!("{}.%(ext)s", base_no_ext);
 
             let mut cmd = Command::new(&yt_dlp);
             cmd.args([
@@ -266,13 +401,19 @@ impl DownloadManager {
                 &format_clean,
                 "--audio-quality",
                 "0",
-                "-o",
-                &final_dest.to_string_lossy(),
-                "--",
-                &url_clean,
-            ])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            ]);
+
+            if let Some(ref ff_path) = ffmpeg_bin {
+                if let Some(ff_parent) = ff_path.parent() {
+                    if !ff_parent.as_os_str().is_empty() {
+                        cmd.arg("--ffmpeg-location").arg(ff_parent);
+                    }
+                }
+            }
+
+            cmd.args(["-o", &output_template, "--", &url_clean])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
 
             #[cfg(target_os = "windows")]
             {
@@ -287,7 +428,7 @@ impl DownloadManager {
                     let child_arc = Arc::new(Mutex::new(Some(child)));
                     children_ref
                         .lock()
-                        .insert(task_id_Worker.clone(), child_arc.clone());
+                        .insert(task_id_worker.clone(), child_arc.clone());
 
                     let pct_regex = Regex::new(r"(\d+(?:\.\d+)?)%").ok();
                     if let Some(out) = stdout {
@@ -296,20 +437,22 @@ impl DownloadManager {
                             if let Some(ref re) = pct_regex {
                                 if let Some(caps) = re.captures(&line) {
                                     if let Ok(pct) = caps[1].parse::<f32>() {
-                                        if let Some(t) = tasks_ref.lock().get_mut(&task_id_Worker) {
+                                        if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
                                             if t.status != "cancelled" {
                                                 t.progress_percent = pct.clamp(5.0, 95.0);
-                                                t.status_detail = format!("Baixando áudio ({:.1}%)...", pct);
+                                                t.status_detail =
+                                                    format!("Baixando áudio ({:.1}%)...", pct);
                                             }
                                         }
                                     }
                                 }
                             }
                             if line.contains("[ExtractAudio]") {
-                                if let Some(t) = tasks_ref.lock().get_mut(&task_id_Worker) {
+                                if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
                                     t.progress_percent = 96.0;
                                     t.status = "converting".into();
-                                    t.status_detail = "Convertendo com FFmpeg para a biblioteca...".into();
+                                    t.status_detail =
+                                        "Convertendo com FFmpeg para a pasta escolhida...".into();
                                 }
                             }
                         }
@@ -320,12 +463,12 @@ impl DownloadManager {
                     } else {
                         false
                     };
-                    children_ref.lock().remove(&task_id_Worker);
+                    children_ref.lock().remove(&task_id_worker);
 
                     // Check if cancelled
                     let was_cancelled = tasks_ref
                         .lock()
-                        .get(&task_id_Worker)
+                        .get(&task_id_worker)
                         .map(|t| t.status == "cancelled")
                         .unwrap_or(false);
 
@@ -336,24 +479,31 @@ impl DownloadManager {
 
                     if exit_ok && final_dest.exists() {
                         match import_or_update_single_file(&db, &final_dest) {
-                            Ok(record) => {
-                                if let Some(t) = tasks_ref.lock().get_mut(&task_id_Worker) {
+                            Ok(mut record) => {
+                                // Ensure displayed title matches the exact clean video title
+                                if let Ok(renamed) =
+                                    db.rename_sound(&record.id, &resolved_title, None, None)
+                                {
+                                    record = renamed;
+                                }
+                                if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
                                     t.progress_percent = 100.0;
                                     t.status = "completed".into();
-                                    t.status_detail = "Áudio importado com sucesso na biblioteca!".into();
+                                    t.status_detail = format!("Salvo em {}", final_dest.display());
                                     t.imported_sound = Some(record);
                                 }
                             }
                             Err(err) => {
-                                if let Some(t) = tasks_ref.lock().get_mut(&task_id_Worker) {
+                                if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
                                     t.status = "failed".into();
                                     t.error_message = Some(err.to_string());
-                                    t.status_detail = "Falha ao registrar áudio na biblioteca.".into();
+                                    t.status_detail =
+                                        "Falha ao registrar áudio na biblioteca.".into();
                                 }
                             }
                         }
                     } else {
-                        if let Some(t) = tasks_ref.lock().get_mut(&task_id_Worker) {
+                        if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
                             t.status = "failed".into();
                             t.error_message = Some(
                                 "O download falhou ou a mídia exige autenticação/permissão.".into(),
@@ -363,7 +513,7 @@ impl DownloadManager {
                     }
                 }
                 Err(e) => {
-                    if let Some(t) = tasks_ref.lock().get_mut(&task_id_Worker) {
+                    if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
                         t.status = "failed".into();
                         t.error_message = Some(format!("Erro ao iniciar processo yt-dlp: {e}"));
                     }

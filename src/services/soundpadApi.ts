@@ -1145,6 +1145,13 @@ export async function apiCheckExternalTools(): Promise<ExternalToolStatus> {
   };
 }
 
+export async function apiInstallYtDlp(): Promise<ExternalToolStatus> {
+  if (isTauriRuntime()) {
+    return invoke<ExternalToolStatus>("install_yt_dlp");
+  }
+  return apiCheckExternalTools();
+}
+
 export async function apiProbeMediaUrl(url: string): Promise<MediaMetadataPreview> {
   if (isTauriRuntime()) {
     return invoke<MediaMetadataPreview>("probe_media_url", { url });
@@ -1172,13 +1179,15 @@ export async function apiProbeMediaUrl(url: string): Promise<MediaMetadataPrevie
 export async function apiStartMediaDownload(
   url: string,
   customTitle: string | undefined,
-  targetFormat: string
+  targetFormat: string,
+  targetFolder?: string | null
 ): Promise<DownloadTaskStatus> {
   if (isTauriRuntime()) {
     return invoke<DownloadTaskStatus>("start_media_download", {
       url,
       customTitle: customTitle ?? null,
       targetFormat,
+      targetFolder: targetFolder ?? null,
     });
   }
   return localRuntime.startSimulatedOrWebDownload(url, customTitle, targetFormat);

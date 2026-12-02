@@ -92,6 +92,7 @@ pub fn run() {
             commands::set_app_audio_capture_volume,
             commands::get_app_audio_capture_status,
             commands::check_external_tools,
+            commands::install_yt_dlp,
             commands::probe_media_url,
             commands::start_media_download,
             commands::cancel_media_download,
