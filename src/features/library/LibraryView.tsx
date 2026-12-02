@@ -162,11 +162,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   }, [searchedSounds, sortMode]);
 
   const headerTitle = useMemo(() => {
-    if (activeTab === "favorites") return "Favoritos";
-    if (activeTab === "recent") return "Recentes";
+    if (activeTab === "favorites") return "Favorites";
+    if (activeTab === "recent") return "Recent";
     if (activeTab === "collection" && activeCollection)
       return activeCollection.name;
-    return "Todos os áudios";
+    return "Sound Board";
   }, [activeTab, activeCollection]);
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -194,68 +194,70 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         onOpenFolderSettings={() => setActiveTab("settings")}
       />
 
-      <div className="library-content flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto px-6 pb-8 pt-1">
         {displayedSounds.length === 0 ? (
           <div className="h-full min-h-[340px] flex flex-col items-center justify-center text-center max-w-md mx-auto select-none">
             {searchQuery ? (
-              <div className="p-8 rounded-3xl bg-app-surface/70 border border-app-border w-full flex flex-col items-center">
+              <div className="p-8 rounded-2xl bg-app-card border border-app-border w-full flex flex-col items-center">
                 <SearchX className="w-8 h-8 text-app-accent mb-3" />
                 <h3 className="text-sm font-bold text-app-text">
-                  Nenhum áudio encontrado para "{searchQuery}"
+                  No sounds found for "{searchQuery}"
                 </h3>
                 <button
                   onClick={() => setSearchQuery("")}
-                  className="mt-4 h-8 px-4 rounded-xl bg-app-card hover:bg-app-hover border border-app-border text-xs font-bold text-app-text"
+                  className="mt-4 h-9 px-4 rounded-xl bg-app-hover hover:bg-app-border-strong border border-app-border text-xs font-bold text-app-text"
                 >
-                  Limpar Filtro
+                  Clear Filter
                 </button>
               </div>
             ) : activeTab === "favorites" ? (
-              <div className="p-8 rounded-3xl bg-app-surface/70 border border-app-border w-full flex flex-col items-center">
+              <div className="p-8 rounded-2xl bg-app-card border border-app-border w-full flex flex-col items-center">
                 <Star className="w-8 h-8 text-app-accent mb-3" />
                 <h3 className="text-sm font-bold text-app-text">
-                  Nenhum áudio marcado como Favorito
+                  No favorite sounds yet
                 </h3>
                 <p className="mt-1 text-xs text-app-muted">
-                  Clique no ícone de estrela em qualquer áudio para fixá-lo aqui.
+                  Mark any sound as a favorite from its menu to pin it here.
                 </p>
                 <button
                   onClick={() => setActiveTab("all_sounds")}
-                  className="mt-4 h-8 px-4 rounded-xl bg-app-card border border-app-border text-xs font-bold text-app-text"
+                  className="mt-4 h-9 px-4 rounded-xl bg-app-hover border border-app-border text-xs font-bold text-app-text"
                 >
-                  Voltar à biblioteca
+                  Back to All Sounds
                 </button>
               </div>
             ) : (
-              <div className="p-8 rounded-3xl bg-app-surface/70 border border-app-border w-full flex flex-col items-center">
-                <Disc3 className="w-10 h-10 text-app-accent mb-3" />
+              <div className="p-8 rounded-2xl bg-app-card border border-app-border w-full flex flex-col items-center">
+                <div className="w-12 h-12 rounded-2xl bg-app-accent/12 border border-app-accent/30 flex items-center justify-center text-app-accent mb-3.5">
+                  <Disc3 className="w-6 h-6" />
+                </div>
                 <h3 className="text-base font-extrabold text-app-text">
-                  Sua biblioteca começa aqui
+                  Your soundboard is empty
                 </h3>
                 <p className="mt-1 text-xs text-app-muted">
-                  Adicione seus áudios e tenha tudo pronto para tocar.
+                  Add audio files or import from YouTube/Instagram to get started.
                 </p>
                 <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
                   <button
                     onClick={onAddSoundFiles}
-                    className="h-9 px-4 rounded-xl bg-app-accent text-black font-bold text-xs flex items-center gap-1.5 "
+                    className="h-9 px-4 rounded-xl bg-app-accent-bright hover:brightness-105 text-[#090c05] font-extrabold text-xs flex items-center gap-1.5 shadow-lime"
                   >
-                    <Plus className="w-4 h-4" />
-                    Importar Arquivos
+                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                    ADD SOUND
                   </button>
                   <button
                     onClick={() => setActiveTab("downloader")}
-                    className="h-9 px-4 rounded-xl bg-app-card border border-app-border text-xs font-bold text-app-text flex items-center gap-1.5"
+                    className="h-9 px-4 rounded-xl bg-app-inset hover:bg-app-hover border border-app-border text-xs font-bold text-app-text flex items-center gap-1.5"
                   >
                     <Download className="w-3.5 h-3.5 text-app-accent" />
-                    Importar de link
+                    Import URL
                   </button>
                   <button
                     onClick={onSeedSamplePack}
-                    className="h-9 px-4 rounded-xl bg-app-card border border-app-border text-xs font-bold text-app-text flex items-center gap-1.5"
+                    className="h-9 px-4 rounded-xl bg-app-inset hover:bg-app-hover border border-app-border text-xs font-bold text-app-text flex items-center gap-1.5"
                   >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    Experimentar sons de exemplo
+                    <Sparkles className="w-3.5 h-3.5 text-app-accent" />
+                    Load Sample Pack
                   </button>
                 </div>
               </div>
@@ -275,13 +277,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   : verticalListSortingStrategy
               }
             >
-              <div
-                className={
-                  viewMode === "grid"
-                    ? "sound-grid"
-                    : "sound-list"
-                }
-              >
+              <div className={viewMode === "grid" ? "sound-grid" : "sound-list"}>
                 {displayedSounds.map((sound, idx) => (
                   <SoundCard
                     key={sound.id}

@@ -257,16 +257,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="pt-3 border-t border-app-border">
             <div className="flex items-center justify-between gap-4 mb-2">
               <label htmlFor="master-volume" className="text-xs font-semibold text-app-text flex items-center gap-2"><Volume2 className="w-4 h-4 text-app-accent" />Volume geral</label>
-              <span className="text-xs text-app-accent tabular-nums">{Math.round(Math.min(2, settings.master_volume) * 100)}%</span>
+              <span className="text-xs font-mono font-semibold text-app-accent tabular-nums">{Math.round(Math.min(2, settings.master_volume) * 100)}%</span>
             </div>
-            <input id="master-volume" className="soundpad-slider" type="range" min={0} max={2} step={0.02} value={Math.min(2, settings.master_volume)} onChange={e => onUpdateSettings({ ...settings, master_volume: Number(e.target.value) })} aria-valuetext={Math.round(Math.min(2, settings.master_volume) * 100) + "%"} />
-            <div className="range-ticks"><span>0%</span><span>200%</span></div>
+            <input id="master-volume" className="soundpad-slider" style={{ "--slider-pct": `${(Math.min(2, settings.master_volume) / 2) * 100}%` } as React.CSSProperties} type="range" min={0} max={2} step={0.02} value={Math.min(2, settings.master_volume)} onChange={e => onUpdateSettings({ ...settings, master_volume: Number(e.target.value) })} aria-valuetext={Math.round(Math.min(2, settings.master_volume) * 100) + "%"} />
+            <div className="flex justify-between text-[10px] font-mono text-app-subtle mt-1"><span>0%</span><span>200%</span></div>
           </div>
 
           {/* Local Monitoring Switch & Endpoint */}
           <div className="pt-3 border-t border-app-border flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <Headphones className="w-4 h-4 text-indigo-400" />
+              <Headphones className="w-4 h-4 text-app-accent" />
               <div>
                 <div className="text-xs font-bold text-app-text">
                   Monitoramento Local (Escutar nos seus fones)
@@ -299,7 +299,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {/* 2. Motor DSP, Simultaneidade & Anti-Clipping */}
         <section className="p-5 rounded-xl bg-app-surface/70 border border-app-border space-y-4">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-app-text">
-            <ShieldCheck className="w-4 h-4 text-indigo-400" />
+            <ShieldCheck className="w-4 h-4 text-app-accent" />
             <span>Mixer Multivoz & Proteção Anti-Clipping</span>
           </div>
 
@@ -479,10 +479,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {/* Speed Policy */}
             <div className="p-4 rounded-xl bg-app-card border border-app-border space-y-2.5">
               <div className="flex items-center gap-2 text-xs font-bold text-app-text">
-                <Gauge className="w-3.5 h-3.5 text-indigo-400" />
+                <Gauge className="w-3.5 h-3.5 text-app-accent" />
                 <span>Velocidade (50%–200%)</span>
               </div>
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-app-surface border border-app-border">
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-app-inset border border-app-border">
                 <button
                   type="button"
                   onClick={() =>
@@ -493,7 +493,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   }
                   className={`py-1.5 px-2 rounded-md text-[11px] font-bold transition-all ${
                     settings.persist_individual_speed
-                      ? "bg-app-card text-indigo-400 shadow-sm"
+                      ? "bg-app-hover text-app-accent shadow-sm"
                       : "text-app-muted hover:text-app-text"
                   }`}
                 >
@@ -509,7 +509,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   }
                   className={`py-1.5 px-2 rounded-md text-[11px] font-bold transition-all ${
                     !settings.persist_individual_speed
-                      ? "bg-app-card text-indigo-400 shadow-sm"
+                      ? "bg-app-hover text-app-accent shadow-sm"
                       : "text-app-muted hover:text-app-text"
                   }`}
                 >

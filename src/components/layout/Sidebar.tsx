@@ -1,5 +1,20 @@
-import React, { useState } from "react";
-import { Disc3, Star, Clock, Plus, Download, AudioWaveform, Settings2, Sun, Moon, Waves, Folder, Check, X, Square, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import {
+  Mic,
+  Clapperboard,
+  Scissors,
+  Clock,
+  Settings,
+  Headphones,
+  Library,
+  Star,
+  Folder,
+  Plus,
+  Search,
+  Music,
+  Check,
+  X,
+} from "lucide-react";
 import { useSoundpadStore } from "@/stores/useSoundpadStore";
 import { AppSettings, CollectionRecord, SoundRecord } from "@/types/soundpad";
 
@@ -13,12 +28,41 @@ interface SidebarProps {
   onStopAll: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ sounds, collections, settings, onUpdateSettings, onCreateCollection, onTriggerImportFiles, onStopAll }) => {
-  const { activeTab, selectedCollectionId, setActiveTab, isSidebarCompact, toggleSidebarCompact, activeVoices, pushNotification } = useSoundpadStore();
+export const Sidebar: React.FC<SidebarProps> = ({
+  sounds,
+  collections,
+  onCreateCollection,
+}) => {
+  const {
+    activeTab,
+    selectedCollectionId,
+    setActiveTab,
+    pushNotification,
+  } = useSoundpadStore();
+
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
-  const createCollection = async (e: React.FormEvent) => {
+  const [collectionSearch, setCollectionSearch] = useState("");
+
+  const isSoundsSection =
+    activeTab === "all_sounds" ||
+    activeTab === "favorites" ||
+    activeTab === "recent" ||
+    activeTab === "collection";
+
+  const favoritesCount = useMemo(
+    () => sounds.filter((s) => s.is_favorite).length,
+    [sounds]
+  );
+
+  const filteredCollections = useMemo(() => {
+    const q = collectionSearch.trim().toLowerCase();
+    if (!q) return collections;
+    return collections.filter((c) => c.name.toLowerCase().includes(q));
+  }, [collections, collectionSearch]);
+
+  const handleCreateCollection = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || saving) return;
     setSaving(true);
@@ -27,38 +71,316 @@ export const Sidebar: React.FC<SidebarProps> = ({ sounds, collections, settings,
       setName("");
       setCreating(false);
     } catch {
-      pushNotification({ type: "error", title: "Não foi possível criar a coleção" });
-    } finally { setSaving(false); }
+      pushNotification({
+        type: "error",
+        title: "Não foi possível criar a coleção",
+      });
+    } finally {
+      setSaving(false);
+    }
   };
-  const items = [
-    { id: "all_sounds", label: "Todos os áudios", icon: Disc3, count: sounds.length },
-    { id: "favorites", label: "Favoritos", icon: Star, count: sounds.filter(s => s.is_favorite).length },
-    { id: "recent", label: "Recentes", icon: Clock },
-    { id: "downloader", label: "Importar de link", icon: Download },
-    { id: "editor", label: "Editor de áudio", icon: AudioWaveform },
-  ] as const;
+
+  const railItems = [
+    {
+      id: "sounds",
+      label: "Sounds",
+      icon: Mic,
+      active: isSoundsSection,
+      onClick: () => setActiveTab("all_sounds"),
+    },
+    {
+      id: "media",
+      label: "Media",
+      icon: Clapperboard,
+      active: activeTab === "downloader",
+      onClick: () => setActiveTab("downloader"),
+    },
+    {
+      id: "audio",
+      label: "Audio",
+      icon: Scissors,
+      active: activeTab === "editor",
+      onClick: () => setActiveTab("editor"),
+    },
+    {
+      id: "recent",
+      label: "Recent",
+      icon: Clock,
+      active: activeTab === "recent",
+      onClick: () => setActiveTab("recent"),
+    },
+  ];
+
   return (
-    <aside className={"sidebar " + (isSidebarCompact ? "sidebar-compact" : "")} aria-label="Navegação principal">
-      <div className="sidebar-brand">
-        <div className="brand-icon"><Waves size={23} /></div>
-        <div className="sidebar-label"><span className="brand-name">aura<span>.</span></span><span className="brand-caption">Seu espaço de sons</span></div>
-      </div>
-      <button className="import-button" onClick={onTriggerImportFiles} title="Importar áudio"><Plus size={18} /><span className="sidebar-label">Importar áudio</span></button>
-      <nav className="sidebar-scroll">
-        <p className="nav-heading sidebar-label">BIBLIOTECA</p>
-        {items.map(item => <button key={item.id} title={item.label} aria-current={activeTab === item.id ? "page" : undefined} onClick={() => setActiveTab(item.id)} className={"nav-item " + (activeTab === item.id ? "nav-item-active" : "")}>
-          <item.icon size={18} /><span className="sidebar-label nav-item-label">{item.label}</span>{"count" in item && <span className="nav-count sidebar-label">{item.count}</span>}
-        </button>)}
-        <div className="collections-heading"><p className="nav-heading sidebar-label">COLEÇÕES</p><button title="Criar coleção" aria-label="Criar coleção" onClick={() => { if (isSidebarCompact) toggleSidebarCompact(); setCreating(true); }}><Plus size={16} /></button></div>
-        {creating && <form onSubmit={createCollection} className="collection-form"><input aria-label="Nome da coleção" autoFocus placeholder="Nome da coleção" value={name} onChange={e => setName(e.target.value)} maxLength={80} /><button disabled={saving || !name.trim()} aria-label="Salvar coleção"><Check size={15} /></button><button type="button" onClick={() => setCreating(false)} aria-label="Cancelar"><X size={15} /></button></form>}
-        {collections.map(col => <button key={col.id} title={col.name} aria-current={activeTab === "collection" && selectedCollectionId === col.id ? "page" : undefined} className={"nav-item " + (activeTab === "collection" && selectedCollectionId === col.id ? "nav-item-active" : "")} onClick={() => setActiveTab("collection", col.id)}><Folder size={17} /><span className="sidebar-label nav-item-label">{col.name}</span><span className="sidebar-label nav-count">{col.sound_ids.length}</span></button>)}
-        {!collections.length && <p className="collection-hint sidebar-label">Organize seus sons do seu jeito.</p>}
+    <div className="flex h-full shrink-0 select-none">
+      {/* Column 1: Slim Icon Rail */}
+      <nav
+        aria-label="Navegação principal"
+        className="w-[62px] h-full bg-app-rail border-r border-app-border flex flex-col items-center justify-between py-3 px-1.5 shrink-0"
+      >
+        <div className="flex flex-col items-center gap-2 w-full">
+          {railItems.map((item) => {
+            const Icon = item.icon;
+            // For "Sounds" rail item, highlight when on all_sounds / favorites / collection (not recent if recent has its own highlight, or highlight Sounds for main library)
+            const isHighlighted =
+              item.id === "sounds"
+                ? isSoundsSection && activeTab !== "recent"
+                : item.active;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={item.onClick}
+                title={item.label}
+                aria-current={isHighlighted ? "page" : undefined}
+                className={`w-[50px] py-2 rounded-xl flex flex-col items-center justify-center gap-1 border transition-all ${
+                  isHighlighted
+                    ? "bg-app-accent/12 border-app-accent/40 text-app-accent shadow-[0_0_16px_rgba(163,230,53,0.12)]"
+                    : "bg-transparent border-transparent text-app-subtle hover:text-app-text hover:bg-app-hover/60"
+                }`}
+              >
+                <Icon className="w-[18px] h-[18px]" strokeWidth={isHighlighted ? 2.2 : 1.8} />
+                <span
+                  className={`text-[10px] leading-none font-medium tracking-tight ${
+                    isHighlighted ? "text-app-accent font-semibold" : ""
+                  }`}
+                >
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Bottom Settings Button */}
+        <button
+          type="button"
+          onClick={() => setActiveTab("settings")}
+          title="Settings"
+          aria-current={activeTab === "settings" ? "page" : undefined}
+          className={`w-[50px] py-2 rounded-xl flex flex-col items-center justify-center gap-1 border transition-all ${
+            activeTab === "settings"
+              ? "bg-app-accent/12 border-app-accent/40 text-app-accent shadow-[0_0_16px_rgba(163,230,53,0.12)]"
+              : "bg-transparent border-transparent text-app-subtle hover:text-app-text hover:bg-app-hover/60"
+          }`}
+        >
+          <Settings className="w-[18px] h-[18px]" strokeWidth={activeTab === "settings" ? 2.2 : 1.8} />
+          <span
+            className={`text-[10px] leading-none font-medium tracking-tight ${
+              activeTab === "settings" ? "text-app-accent font-semibold" : ""
+            }`}
+          >
+            Settings
+          </span>
+        </button>
       </nav>
-      <div className="sidebar-bottom">
-        <button className="stop-button" onClick={onStopAll} disabled={!Object.keys(activeVoices).length} title={"Parar tudo · " + settings.stop_all_hotkey}><Square size={14} fill="currentColor" /><span className="sidebar-label">Parar tudo</span></button>
-        <button className={"nav-item " + (activeTab === "settings" ? "nav-item-active" : "")} onClick={() => setActiveTab("settings")} title="Configurações"><Settings2 size={18} /><span className="sidebar-label">Configurações</span></button>
-        <div className="sidebar-footer"><button title="Alternar tema" aria-label="Alternar tema" onClick={() => onUpdateSettings({ ...settings, theme: settings.theme === "light" ? "dark" : "light" })}>{settings.theme === "light" ? <Moon size={17} /> : <Sun size={17} />}</button><span className="sidebar-label">Feito para dar o play.</span><button onClick={toggleSidebarCompact} aria-label={isSidebarCompact ? "Expandir navegação" : "Recolher navegação"} title={isSidebarCompact ? "Expandir navegação" : "Recolher navegação"}>{isSidebarCompact ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}</button></div>
-      </div>
-    </aside>
+
+      {/* Column 2: Library & Collections Panel (Visible on Soundboard views) */}
+      {isSoundsSection && (
+        <aside
+          aria-label="Biblioteca e Coleções"
+          className="library-sidebar-panel w-[242px] h-full border-r border-app-border hidden md:flex flex-col shrink-0 overflow-hidden"
+        >
+          {/* Library Header */}
+          <div className="px-4 pt-5 pb-4 flex items-center gap-3 shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-app-accent/12 border border-app-accent/30 flex items-center justify-center text-app-accent shadow-[0_0_18px_rgba(163,230,53,0.14)]">
+              <Headphones className="w-[18px] h-[18px]" />
+            </div>
+            <span className="text-[15px] font-bold text-app-text tracking-tight">
+              Library
+            </span>
+          </div>
+
+          {/* Primary Library Links */}
+          <div className="px-3 space-y-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab("all_sounds")}
+              aria-current={activeTab === "all_sounds" ? "page" : undefined}
+              className={`relative w-full h-10 px-3 rounded-xl flex items-center gap-3 text-[13px] transition-all overflow-hidden ${
+                activeTab === "all_sounds"
+                  ? "bg-app-hover text-app-text font-semibold"
+                  : "text-app-muted hover:text-app-text hover:bg-app-hover/50 font-medium"
+              }`}
+            >
+              {activeTab === "all_sounds" && (
+                <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-app-accent shadow-lime-sm" />
+              )}
+              <Library
+                className={`w-4 h-4 shrink-0 ${
+                  activeTab === "all_sounds" ? "text-app-accent" : "text-app-subtle"
+                }`}
+              />
+              <span className="flex-1 text-left truncate">All Sounds</span>
+              <span
+                className={`text-xs font-mono tabular-nums ${
+                  activeTab === "all_sounds" ? "text-app-text font-semibold" : "text-app-subtle"
+                }`}
+              >
+                {sounds.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("favorites")}
+              aria-current={activeTab === "favorites" ? "page" : undefined}
+              className={`relative w-full h-10 px-3 rounded-xl flex items-center gap-3 text-[13px] transition-all overflow-hidden ${
+                activeTab === "favorites"
+                  ? "bg-app-hover text-app-text font-semibold"
+                  : "text-app-muted hover:text-app-text hover:bg-app-hover/50 font-medium"
+              }`}
+            >
+              {activeTab === "favorites" && (
+                <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-app-accent shadow-lime-sm" />
+              )}
+              <Star
+                className={`w-4 h-4 shrink-0 ${
+                  activeTab === "favorites" ? "text-app-accent fill-current" : "text-app-subtle"
+                }`}
+              />
+              <span className="flex-1 text-left truncate">Favorites</span>
+              <span
+                className={`text-xs font-mono tabular-nums ${
+                  activeTab === "favorites" ? "text-app-text font-semibold" : "text-app-subtle"
+                }`}
+              >
+                {favoritesCount}
+              </span>
+            </button>
+          </div>
+
+          {/* Collections Section */}
+          <div className="mt-7 px-3 flex-1 flex flex-col min-h-0">
+            <div className="px-1 flex items-center justify-between mb-2.5 shrink-0">
+              <div className="flex items-center gap-2 text-[10px] font-bold tracking-[0.14em] text-app-muted uppercase">
+                <Folder className="w-3.5 h-3.5 text-app-subtle" />
+                <span>COLLECTIONS</span>
+              </div>
+              <button
+                type="button"
+                title="Create collection"
+                aria-label="Create collection"
+                onClick={() => setCreating((v) => !v)}
+                className="w-6 h-6 rounded-md bg-app-card hover:bg-app-hover border border-app-border hover:border-app-accent/50 flex items-center justify-center text-app-muted hover:text-app-accent transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {creating && (
+              <form
+                onSubmit={handleCreateCollection}
+                className="mb-2.5 flex items-center gap-1 p-1 rounded-lg bg-app-inset border border-app-accent/50 shrink-0"
+              >
+                <input
+                  aria-label="Collection name"
+                  autoFocus
+                  placeholder="Collection name..."
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  maxLength={80}
+                  className="min-w-0 flex-1 bg-transparent px-2 py-1 text-xs text-app-text placeholder:text-app-subtle focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={saving || !name.trim()}
+                  aria-label="Save collection"
+                  className="p-1 rounded text-app-accent hover:bg-app-accent/15"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreating(false);
+                    setName("");
+                  }}
+                  aria-label="Cancel"
+                  className="p-1 rounded text-app-muted hover:text-app-text hover:bg-app-hover"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </form>
+            )}
+
+            {/* Find Collection Input */}
+            <div className="relative mb-3 shrink-0">
+              <Search className="w-3.5 h-3.5 text-app-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={collectionSearch}
+                onChange={(e) => setCollectionSearch(e.target.value)}
+                placeholder="Find collection..."
+                aria-label="Find collection"
+                className="w-full h-9 pl-8 pr-7 rounded-lg bg-app-inset border border-app-border focus:border-app-accent/50 text-xs text-app-text placeholder:text-app-subtle focus:outline-none transition-colors"
+              />
+              {collectionSearch && (
+                <button
+                  type="button"
+                  onClick={() => setCollectionSearch("")}
+                  aria-label="Clear collection search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-app-subtle hover:text-app-text"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            {/* Collections List or Empty State */}
+            <div className="flex-1 overflow-y-auto min-h-0 pb-4">
+              {collections.length === 0 ? (
+                <div className="pt-10 px-3 flex flex-col items-center text-center">
+                  <Music className="w-7 h-7 text-app-subtle/60 mb-2.5" strokeWidth={1.6} />
+                  <p className="text-xs font-semibold text-app-muted">
+                    No collections yet
+                  </p>
+                  <p className="text-[11px] text-app-subtle mt-1 leading-relaxed">
+                    Create one to organize your sounds
+                  </p>
+                </div>
+              ) : filteredCollections.length === 0 ? (
+                <div className="pt-8 px-3 text-center text-xs text-app-subtle">
+                  No matching collections
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  {filteredCollections.map((col) => {
+                    const isColActive =
+                      activeTab === "collection" && selectedCollectionId === col.id;
+                    return (
+                      <button
+                        key={col.id}
+                        type="button"
+                        onClick={() => setActiveTab("collection", col.id)}
+                        aria-current={isColActive ? "page" : undefined}
+                        className={`relative w-full h-9 px-3 rounded-xl flex items-center gap-2.5 text-xs transition-all overflow-hidden ${
+                          isColActive
+                            ? "bg-app-hover text-app-text font-semibold"
+                            : "text-app-muted hover:text-app-text hover:bg-app-hover/50 font-medium"
+                        }`}
+                      >
+                        {isColActive && (
+                          <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-app-accent shadow-lime-sm" />
+                        )}
+                        <Folder
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            isColActive ? "text-app-accent" : "text-app-subtle"
+                          }`}
+                        />
+                        <span className="flex-1 text-left truncate">{col.name}</span>
+                        <span className="text-[11px] font-mono tabular-nums text-app-subtle">
+                          {col.sound_ids.length}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </aside>
+      )}
+    </div>
   );
 };

@@ -72,12 +72,12 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
     const waveAreaHeight = height - rulerHeight;
     const centerY = waveAreaTop + waveAreaHeight / 2;
 
-    // 1. Dark Studio Background (Matches Reference Image 2: #111318)
-    ctx.fillStyle = "#111318";
+    // 1. Dark Obsidian Studio Background
+    ctx.fillStyle = "#0e1012";
     ctx.fillRect(0, 0, virtualWidth, height);
 
     // 2. Subtle Grid Lines (Vertical & Horizontal)
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.035)";
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.03)";
     ctx.lineWidth = 1;
 
     const gridStepPx = 90;
@@ -88,17 +88,17 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
       ctx.stroke();
     }
 
-    // Center zero amplitude horizontal line (Reference Image 2)
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.075)";
+    // Center zero amplitude horizontal line
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.065)";
     ctx.beginPath();
     ctx.moveTo(0, centerY + 0.5);
     ctx.lineTo(virtualWidth, centerY + 0.5);
     ctx.stroke();
 
     // 3. Top Time Ruler
-    ctx.fillStyle = "#161920";
+    ctx.fillStyle = "#141719";
     ctx.fillRect(0, 0, virtualWidth, rulerHeight);
-    ctx.strokeStyle = "#262B35";
+    ctx.strokeStyle = "#202428";
     ctx.beginPath();
     ctx.moveTo(0, rulerHeight - 0.5);
     ctx.lineTo(virtualWidth, rulerHeight - 0.5);
@@ -140,13 +140,13 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
 
       // Clip Region Container Background & Border
       ctx.fillStyle = isSelected
-        ? "rgba(99, 102, 241, 0.08)"
+        ? "rgba(163, 230, 53, 0.06)"
         : "rgba(255, 255, 255, 0.018)";
       ctx.fillRect(startX, waveAreaTop + 6, clipWidthPx, waveAreaHeight - 12);
 
       ctx.strokeStyle = isSelected
-        ? "rgba(163, 230, 53, 0.85)"
-        : "rgba(99, 102, 241, 0.32)";
+        ? "rgba(163, 230, 53, 0.8)"
+        : "rgba(255, 255, 255, 0.14)";
       ctx.lineWidth = isSelected ? 1.5 : 1;
       ctx.strokeRect(
         startX + 0.5,
@@ -156,14 +156,14 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
       );
 
       // Clip Header Pill Label
-      ctx.fillStyle = isSelected ? "#A3E635" : "#8B5CF6";
+      ctx.fillStyle = isSelected ? "#A3E635" : "#8B929A";
       ctx.font = "bold 10px Inter, sans-serif";
       const labelText = clip.label.slice(0, 24);
       if (clipWidthPx > 48) {
         ctx.fillText(labelText, startX + 8, waveAreaTop + 20);
       }
 
-      // Render Rounded Symmetrical Amplitude Bars inside Clip (Reference Image 2 aesthetic!)
+      // Render Rounded Symmetrical Amplitude Bars inside Clip
       const numBars = Math.max(1, Math.floor((clipWidthPx - 8) / barPitchPx));
       const maxBarHalfHeight = waveAreaHeight * 0.41;
 
@@ -185,17 +185,16 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
         const barY = centerY - halfH;
         const barTotalH = halfH * 2;
 
-        // Color interpolation matching Reference Image 2:
-        // High amplitude transients glow Violet-Indigo (#7C3AED -> #6366F1), mid/tail bars glow Azure Blue (#3B82F6)
+        // Electric Lime gradient waveform bars matching Soundpad Obsidian theme
         const grad = ctx.createLinearGradient(barX, barY, barX, barY + barTotalH);
         if (clampedAmp > 0.62) {
-          grad.addColorStop(0, "#7C3AED");
-          grad.addColorStop(0.5, "#6366F1");
-          grad.addColorStop(1, "#7C3AED");
+          grad.addColorStop(0, "#B4F82B");
+          grad.addColorStop(0.5, "#A3E635");
+          grad.addColorStop(1, "#B4F82B");
         } else {
-          grad.addColorStop(0, "#4F46E5");
-          grad.addColorStop(0.5, "#3B82F6");
-          grad.addColorStop(1, "#4F46E5");
+          grad.addColorStop(0, "#65A30D");
+          grad.addColorStop(0.5, "#84CC16");
+          grad.addColorStop(1, "#65A30D");
         }
 
         ctx.fillStyle = grad;
@@ -301,7 +300,7 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
   return (
     <div
       ref={containerRef}
-      className="w-full overflow-x-auto rounded-2xl border border-app-border bg-[#111318] shadow-card select-none"
+      className="w-full overflow-x-auto rounded-2xl border border-app-border bg-app-inset shadow-card select-none"
     >
       <canvas
         ref={canvasRef}

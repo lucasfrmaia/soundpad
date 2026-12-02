@@ -162,13 +162,13 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
   return (
     <div className="flex-1 h-full overflow-y-auto px-6 py-8 flex flex-col items-center bg-app-bg select-none">
       {/* Segmented Platform Switcher */}
-      <div className="inline-flex items-center p-1 rounded-xl bg-app-surface border border-app-border shadow-pad mb-8">
+      <div className="inline-flex items-center p-1 rounded-xl bg-app-card border border-app-border mb-8">
         <button
           type="button"
           onClick={() => setSelectedPlatform("youtube")}
           className={`h-8 px-4 rounded-lg text-xs font-bold flex items-center gap-2 transition-all ${
             isYoutube
-              ? "bg-app-card text-app-text border border-app-border-strong shadow-sm"
+              ? "bg-app-hover text-app-text border border-app-border-strong shadow-sm"
               : "text-app-muted hover:text-app-text"
           }`}
         >
@@ -181,7 +181,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
           onClick={() => setSelectedPlatform("instagram")}
           className={`h-8 px-4 rounded-lg text-xs font-bold flex items-center gap-2 transition-all ${
             !isYoutube
-              ? "bg-app-card text-app-text border border-app-border-strong shadow-sm"
+              ? "bg-app-hover text-app-text border border-app-border-strong shadow-sm"
               : "text-app-muted hover:text-app-text"
           }`}
         >
@@ -192,7 +192,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
 
       {/* Studio Media Extraction Console */}
       <div className="w-full max-w-2xl">
-        <div className="p-6 sm:p-8 rounded-2xl bg-app-surface/70 border border-app-border shadow-studio text-center">
+        <div className="p-6 sm:p-8 rounded-2xl bg-app-card border border-app-border shadow-card text-center">
           <div
             className={`w-12 h-12 mx-auto rounded-xl flex items-center justify-center border mb-4 ${
               isYoutube
@@ -396,7 +396,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
                             }
                             className="h-7 px-2.5 rounded-md bg-app-surface hover:bg-app-hover border border-app-border text-[11px] font-semibold text-app-text flex items-center gap-1"
                           >
-                            <AudioWaveform className="w-3 h-3 text-indigo-400" />
+                            <AudioWaveform className="w-3 h-3 text-app-accent" />
                             Cortar
                           </button>
                         </>

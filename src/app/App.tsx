@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, AlertCircle, Info, X } from "lucide-react";
+import { CheckCircle2, AlertCircle, Info, X, Square } from "lucide-react";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { OnboardingModal } from "@/components/audio/OnboardingModal";
 import { LibraryView } from "@/features/library/LibraryView";
@@ -268,7 +268,7 @@ export const App: React.FC = () => {
 
   const handleSeedSamplePack = async () => {
     const folder =
-      settings?.library_path || "C:\\Users\\Public\\Music\\AuraSoundpad";
+      settings?.library_path || "C:\\Users\\Public\\Music\\VortexSoundpad";
     await apiSeedStarterAudioPack(folder);
     queryClient.invalidateQueries({ queryKey: ["sounds"] });
     pushNotification({
@@ -279,7 +279,7 @@ export const App: React.FC = () => {
 
   const effectiveSettings: AppSettings = settings || {
     theme: "dark",
-    library_path: "C:\\Users\\Public\\Music\\AuraSoundpad",
+    library_path: "C:\\Users\\Public\\Music\\VortexSoundpad",
     start_with_windows: false,
     minimize_to_tray: false,
     language: "pt-BR",
@@ -305,8 +305,10 @@ export const App: React.FC = () => {
     outputLabel.toLowerCase().includes("cable") ||
     outputLabel.toLowerCase().includes("vb-audio");
 
+  const activeVoiceCount = Object.keys(activeVoices).length;
+
   return (
-    <div className="app-shell h-screen w-screen flex bg-app-bg text-app-text overflow-hidden">
+    <div className="app-shell h-screen w-screen flex flex-col bg-app-bg text-app-text overflow-hidden">
       <input
         ref={fileInputRef}
         type="file"
@@ -324,83 +326,114 @@ export const App: React.FC = () => {
         }}
       />
 
-      {/* Navegação lateral */}
-      <Sidebar
-        sounds={sounds}
-        collections={collections}
-        settings={effectiveSettings}
-        onUpdateSettings={handleUpdateSettings}
-        onCreateCollection={handleCreateCollection}
-        onTriggerImportFiles={handleTriggerImportFiles}
-        onStopAll={handleStopAll}
-      />
+      {/* Top App Bar */}
+      <header className="h-10 shrink-0 px-3.5 bg-app-topbar border-b border-app-border flex items-center justify-between select-none">
+        <div className="flex items-center gap-2.5">
+          <span className="w-2 h-2 rounded-full bg-app-accent shadow-lime-sm shrink-0" />
+          <span className="text-[12px] font-extrabold tracking-[0.14em] text-app-text uppercase">
+            SOUNDPAD
+          </span>
+          <span className="px-2 py-0.5 rounded-md bg-app-card border border-app-border text-[10px] font-mono text-app-muted tabular-nums">
+            {sounds.length} {sounds.length === 1 ? "sound" : "sounds"}
+          </span>
+        </div>
 
-      {/* Área principal */}
-      <main key={activeTab} className="view-enter flex-1 flex min-w-0 min-h-0 overflow-hidden">
-        {activeTab === "downloader" ? (
-          <MediaDownloaderView
-            onSoundImported={() => {
-              queryClient.invalidateQueries({ queryKey: ["sounds"] });
-            }}
-            onPlaySound={handlePlayToggle}
-          />
-        ) : activeTab === "editor" ? (
-          <WaveformEditorView
-            sounds={sounds}
-            onExportSuccess={() => {
-              queryClient.invalidateQueries({ queryKey: ["sounds"] });
-            }}
-          />
-        ) : activeTab === "settings" ? (
-          <SettingsView
-            settings={effectiveSettings}
-            onUpdateSettings={handleUpdateSettings}
-            onLibraryFolderChanged={() => {
-              queryClient.invalidateQueries({ queryKey: ["sounds"] });
-            }}
-          />
-        ) : (
-          <LibraryView
-            sounds={sounds}
-            collections={collections}
-            outputDeviceName={outputLabel}
-            isVbCableActive={isVbCable}
-            onPlayToggle={handlePlayToggle}
-            onStopSound={handleStopSound}
-            onToggleFavorite={handleToggleFavorite}
-            onChangeGainAndSpeed={handleChangeGainAndSpeed}
-            onRenameSound={handleRenameSound}
-            onRemoveFromLibrary={handleRemoveFromLibrary}
-            onDeletePermanently={handleDeletePermanently}
-            onOpenLocation={apiOpenSoundFileLocation}
-            onReorderCustom={handleReorderCustom}
-            onCreateCollection={handleCreateCollection}
-            onToggleCollection={handleToggleCollection}
-            onAddSoundFiles={handleTriggerImportFiles}
-            onSeedSamplePack={handleSeedSamplePack}
-          />
+        {activeVoiceCount > 0 && (
+          <button
+            type="button"
+            onClick={handleStopAll}
+            title={`Stop all (${effectiveSettings.stop_all_hotkey})`}
+            className="h-7 px-2.5 rounded-lg bg-red-500/12 hover:bg-red-500/20 border border-red-500/35 text-red-400 text-[11px] font-semibold flex items-center gap-1.5 transition-colors"
+          >
+            <Square className="w-2.5 h-2.5 fill-current" />
+            <span>Stop all ({activeVoiceCount})</span>
+            <kbd className="hidden sm:inline px-1 py-[1px] rounded bg-black/30 text-[9px] font-mono text-red-300">
+              {effectiveSettings.stop_all_hotkey}
+            </kbd>
+          </button>
         )}
+      </header>
 
-      </main>
+      {/* Main Workspace: Sidebar + Content */}
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        <Sidebar
+          sounds={sounds}
+          collections={collections}
+          settings={effectiveSettings}
+          onUpdateSettings={handleUpdateSettings}
+          onCreateCollection={handleCreateCollection}
+          onTriggerImportFiles={handleTriggerImportFiles}
+          onStopAll={handleStopAll}
+        />
+
+        <main
+          key={activeTab}
+          className="view-enter flex-1 flex min-w-0 min-h-0 overflow-hidden bg-app-bg"
+        >
+          {activeTab === "downloader" ? (
+            <MediaDownloaderView
+              onSoundImported={() => {
+                queryClient.invalidateQueries({ queryKey: ["sounds"] });
+              }}
+              onPlaySound={handlePlayToggle}
+            />
+          ) : activeTab === "editor" ? (
+            <WaveformEditorView
+              sounds={sounds}
+              onExportSuccess={() => {
+                queryClient.invalidateQueries({ queryKey: ["sounds"] });
+              }}
+            />
+          ) : activeTab === "settings" ? (
+            <SettingsView
+              settings={effectiveSettings}
+              onUpdateSettings={handleUpdateSettings}
+              onLibraryFolderChanged={() => {
+                queryClient.invalidateQueries({ queryKey: ["sounds"] });
+              }}
+            />
+          ) : (
+            <LibraryView
+              sounds={sounds}
+              collections={collections}
+              outputDeviceName={outputLabel}
+              isVbCableActive={isVbCable}
+              onPlayToggle={handlePlayToggle}
+              onStopSound={handleStopSound}
+              onToggleFavorite={handleToggleFavorite}
+              onChangeGainAndSpeed={handleChangeGainAndSpeed}
+              onRenameSound={handleRenameSound}
+              onRemoveFromLibrary={handleRemoveFromLibrary}
+              onDeletePermanently={handleDeletePermanently}
+              onOpenLocation={apiOpenSoundFileLocation}
+              onReorderCustom={handleReorderCustom}
+              onCreateCollection={handleCreateCollection}
+              onToggleCollection={handleToggleCollection}
+              onAddSoundFiles={handleTriggerImportFiles}
+              onSeedSamplePack={handleSeedSamplePack}
+            />
+          )}
+        </main>
+      </div>
 
       {/* Toast Notifications */}
       {notifications.length > 0 && (
-        <div className="fixed bottom-6 left-6 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
+        <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
           {notifications.map((n) => (
             <div
               key={n.id}
-              className="pointer-events-auto p-3.5 rounded-2xl bg-app-card/95 backdrop-blur-md border border-cyan-500/40 shadow-glass flex items-start justify-between gap-3"
+              className="pointer-events-auto p-3.5 rounded-xl bg-app-card/95 backdrop-blur-md border border-app-border-strong shadow-popover flex items-start justify-between gap-3"
             >
               <div className="flex items-start gap-2.5">
                 {n.type === "success" ? (
-                  <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="w-4 h-4 text-app-accent shrink-0 mt-0.5" />
                 ) : n.type === "error" ? (
-                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
                 ) : (
-                  <Info className="w-4 h-4 text-violet-400 shrink-0 mt-0.5" />
+                  <Info className="w-4 h-4 text-app-accent shrink-0 mt-0.5" />
                 )}
                 <div className="text-xs">
-                  <div className="font-bold text-app-text">{n.title}</div>
+                  <div className="font-semibold text-app-text">{n.title}</div>
                   {n.message && (
                     <div className="text-app-muted mt-0.5">{n.message}</div>
                   )}
@@ -409,7 +442,7 @@ export const App: React.FC = () => {
               <button
                 aria-label="Fechar notificação"
                 onClick={() => dismissNotification(n.id)}
-                className="text-app-muted hover:text-app-text"
+                className="text-app-subtle hover:text-app-text"
               >
                 <X className="w-3.5 h-3.5" />
               </button>

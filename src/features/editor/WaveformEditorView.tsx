@@ -329,10 +329,10 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
   return (
     <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-app-bg select-none">
       {/* Top Studio DAW Transport & Tool Strip */}
-      <header className="px-5 py-3 bg-app-surface border-b border-app-border flex flex-wrap items-center justify-between gap-3 shrink-0 z-20">
+      <header className="px-5 py-3 bg-app-topbar border-b border-app-border flex flex-wrap items-center justify-between gap-3 shrink-0 z-20">
         {/* Left: Track Selector Dropdown */}
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-500/40 flex items-center justify-center text-indigo-400">
+          <div className="w-8 h-8 rounded-lg bg-app-accent/12 border border-app-accent/35 flex items-center justify-center text-app-accent">
             <AudioWaveform className="w-4 h-4" />
           </div>
 
@@ -410,7 +410,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
               <span className="text-[9px] text-app-subtle block leading-none">
                 AMOSTRAS
               </span>
-              <span className="text-indigo-400">
+              <span className="text-app-muted">
                 {playheadFrame.toLocaleString()} smp
               </span>
             </div>
@@ -509,7 +509,8 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
               step={0.25}
               value={zoomLevel}
               onChange={(e) => setZoomLevel(parseFloat(e.target.value))}
-              className="w-16 daw-fader"
+              style={{ "--slider-pct": `${((zoomLevel - 1) / 5) * 100}%` } as React.CSSProperties}
+              className="w-16 soundpad-slider"
             />
             <ZoomIn
               onClick={() => setZoomLevel((z) => Math.min(6, z + 0.5))}
@@ -522,8 +523,8 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
       {/* Main Editor Body */}
       <div className="flex-1 overflow-y-auto p-5 flex flex-col justify-between gap-4">
         {!payload || isLoading ? (
-          <div className="flex-1 rounded-2xl bg-app-surface/50 border border-app-border flex flex-col items-center justify-center text-center p-8">
-            <AudioWaveform className="w-10 h-10 text-indigo-400 animate-pulse mb-3" />
+          <div className="flex-1 rounded-2xl bg-app-card border border-app-border flex flex-col items-center justify-center text-center p-8">
+            <AudioWaveform className="w-10 h-10 text-app-accent animate-pulse mb-3" />
             <p className="text-xs font-semibold text-app-text">
               {sounds.length === 0
                 ? "Adicione um áudio na Biblioteca para editar na Timeline"
@@ -569,10 +570,10 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
             </div>
 
             {/* Bottom Studio Dock: Clip Inspector + Non-Destructive Export */}
-            <div className="p-4 rounded-xl bg-app-surface border border-app-border flex flex-wrap items-center justify-between gap-4">
+            <div className="p-4 rounded-2xl bg-app-card border border-app-border flex flex-wrap items-center justify-between gap-4">
               {/* Selected Clip Parameters */}
               <div className="flex flex-wrap items-center gap-4">
-                <div className="px-3 py-1.5 rounded-lg bg-app-card border border-app-border">
+                <div className="px-3 py-1.5 rounded-xl bg-app-inset border border-app-border">
                   <span className="text-[9px] font-bold uppercase tracking-wider text-app-subtle block">
                     Segmento Ativo
                   </span>
@@ -582,7 +583,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
                 </div>
 
                 {selectedClip && (
-                  <div className="flex items-center gap-3 px-3 py-1.5 rounded-lg bg-app-card border border-app-border">
+                  <div className="flex items-center gap-3 px-3 py-1.5 rounded-xl bg-app-inset border border-app-border">
                     <Volume2 className="w-3.5 h-3.5 text-app-accent" />
                     <span className="text-[11px] text-app-muted">
                       Ganho do Clipe:
@@ -601,7 +602,8 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
                           )
                         );
                       }}
-                      className="w-24 daw-fader"
+                      style={{ "--slider-pct": `${((selectedClip.gain - 0.1) / 1.9) * 100}%` } as React.CSSProperties}
+                      className="w-24 soundpad-slider"
                     />
                     <span className="text-xs font-mono font-bold text-app-text w-10 text-right">
                       {Math.round(selectedClip.gain * 100)}%
