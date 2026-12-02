@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { WaveformCanvas } from "@/components/waveform/WaveformCanvas";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useI18n } from "@/i18n";
 import {
   apiExportEditorAudio,
   apiLoadWaveformForEditor,
@@ -44,6 +45,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
   sounds,
   onExportSuccess,
 }) => {
+  const { t } = useI18n();
   const {
     editingSoundId,
     openInEditor,
@@ -128,7 +130,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
         if (!cancelled) {
           pushNotification({
             type: "error",
-            title: "Erro ao carregar áudio no editor",
+            title: t("editor.loadError"),
             message: err instanceof Error ? err.message : String(err),
           });
         }
@@ -166,25 +168,27 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
     if (afterSplit.length === clips.length) {
       pushNotification({
         type: "warning",
-        title: "Posicione a agulha (Playhead) sobre um clipe antes de pressionar S",
+        title: t("editor.splitWarn"),
       });
       return;
     }
     commitClipsChange(
       afterSplit,
-      `Corte aplicado em ${formatDuration(
-        (playheadFrame / payload.sample_rate) * 1000,
-        true
-      )}`
+      t("editor.splitFeedback", {
+        time: formatDuration(
+          (playheadFrame / payload.sample_rate) * 1000,
+          true
+        ),
+      })
     );
-  }, [payload, clips, playheadFrame, commitClipsChange, pushNotification]);
+  }, [payload, clips, playheadFrame, commitClipsChange, pushNotification, t]);
 
   const handleDeleteSelectedClip = useCallback(
     (closeGapRipple = false) => {
       if (!selectedClipId) {
         pushNotification({
           type: "warning",
-          title: "Clique em um segmento para selecioná-lo antes de excluir",
+          title: t("editor.deleteWarn"),
         });
         return;
       }
@@ -213,11 +217,11 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
       commitClipsChange(
         remaining,
         closeGapRipple
-          ? "Segmento removido e espaço fechado (Ripple)"
-          : "Segmento excluído"
+          ? t("editor.rippleFeedback")
+          : t("editor.deleteFeedback")
       );
     },
-    [selectedClipId, clips, commitClipsChange, pushNotification]
+    [selectedClipId, clips, commitClipsChange, pushNotification, t]
   );
 
   const handleUndo = useCallback(() => {
@@ -227,8 +231,8 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
     setUndoStack((prev) => prev.slice(0, -1));
     setRedoStack((prev) => [...prev, clips]);
     setClips(previous);
-    pushNotification({ type: "info", title: "Desfeito (Ctrl+Z)" });
-  }, [undoStack, clips, pushNotification, stopPreviewPlayback]);
+    pushNotification({ type: "info", title: t("editor.undoFeedback") });
+  }, [undoStack, clips, pushNotification, stopPreviewPlayback, t]);
 
   const handleRedo = useCallback(() => {
     if (redoStack.length === 0) return;
@@ -237,8 +241,8 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
     setRedoStack((prev) => prev.slice(0, -1));
     setUndoStack((prev) => [...prev, clips]);
     setClips(next);
-    pushNotification({ type: "info", title: "Refeito (Ctrl+Y)" });
-  }, [redoStack, clips, pushNotification, stopPreviewPlayback]);
+    pushNotification({ type: "info", title: t("editor.redoFeedback") });
+  }, [redoStack, clips, pushNotification, stopPreviewPlayback, t]);
 
   const startPreviewFrom = useCallback(
     async (requestedStartFrame: number) => {
@@ -303,7 +307,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
         setIsPreviewPlaying(false);
         pushNotification({
           type: "error",
-          title: "Falha ao reproduzir prévia",
+          title: t("editor.previewError"),
           message: err instanceof Error ? err.message : String(err),
         });
       }
@@ -406,8 +410,8 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
       pushNotification({
         type: "success",
         title: replaceOriginal
-          ? "Áudio original atualizado!"
-          : "Novo áudio salvo na biblioteca!",
+          ? t("editor.updatedTitle")
+          : t("editor.savedNewTitle"),
         message: `${saved.title} (${formatDuration(saved.duration_ms)})`,
       });
       onExportSuccess(saved);
@@ -415,7 +419,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
     } catch (err) {
       pushNotification({
         type: "error",
-        title: "Erro ao exportar edição",
+        title: t("editor.exportError"),
         message: err instanceof Error ? err.message : String(err),
       });
     } finally {
@@ -452,7 +456,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
               className="h-8 px-3 rounded-lg bg-app-card hover:bg-app-elevated border border-app-border-strong text-xs font-bold text-app-text flex items-center gap-2 transition-colors"
             >
               <span className="truncate max-w-[190px]">
-                {payload ? payload.title : "Selecionar Áudio..."}
+                {payload ? payload.title : t("editor.selectAudio")}
               </span>
               <ChevronDown className="w-3.5 h-3.5 text-app-subtle" />
             </button>
@@ -460,7 +464,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
             {trackDropdownOpen && (
               <div className="absolute left-0 top-10 w-64 max-h-72 overflow-y-auto rounded-xl bg-app-card border border-app-border-strong shadow-popover py-1.5 z-50">
                 <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-app-subtle">
-                  Selecionar Som da Biblioteca
+                  {t("editor.selectFromLibrary")}
                 </div>
                 {sounds.map((s) => {
                   const active = s.id === activeSoundId;
@@ -497,7 +501,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
           <div className="h-9 px-4 rounded-xl bg-[#090B0E] border border-app-border-strong flex items-center gap-4 font-mono text-xs tabular-nums shadow-inner">
             <div>
               <span className="text-[9px] text-app-subtle block leading-none">
-                PLAYHEAD
+                {t("editor.playhead")}
               </span>
               <span className="text-app-accent font-bold">
                 {formatDuration(
@@ -509,7 +513,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
             <div className="h-5 w-px bg-app-border" />
             <div>
               <span className="text-[9px] text-app-subtle block leading-none">
-                DURAÇÃO FINAL
+                {t("editor.finalDuration")}
               </span>
               <span className="text-app-text font-bold">
                 {formatDuration(editedDurationMs, true)}
@@ -518,7 +522,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
             <div className="hidden sm:block h-5 w-px bg-app-border" />
             <div className="hidden sm:block">
               <span className="text-[9px] text-app-subtle block leading-none">
-                AMOSTRAS
+                {t("editor.samples")}
               </span>
               <span className="text-app-muted">
                 {playheadFrame.toLocaleString()} smp
@@ -532,8 +536,8 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
           <button
             onClick={() => handleSeekFrame(0)}
             disabled={!payload}
-            title="Voltar ao início (0:00)"
-            aria-label="Voltar ao início"
+            title={t("editor.rewindTooltip")}
+            aria-label={t("editor.rewindTooltip")}
             className="w-8 h-8 rounded-lg bg-app-card hover:bg-app-hover disabled:opacity-35 border border-app-border flex items-center justify-center text-app-text transition-colors"
           >
             <SkipBack className="w-3.5 h-3.5" />
@@ -542,7 +546,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
           <button
             onClick={handleTogglePreview}
             disabled={!payload || clips.length === 0}
-            title="Tocar / Parar prévia a partir da agulha (Espaço)"
+            title={t("editor.playTooltip")}
             className={`h-8 px-3.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
               isPreviewPlaying
                 ? "bg-red-500 hover:bg-red-400 text-white shadow-lg shadow-red-500/20"
@@ -552,12 +556,12 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
             {isPreviewPlaying ? (
               <>
                 <Square className="w-3 h-3 fill-current" />
-                <span>Parar</span>
+                <span>{t("editor.stop")}</span>
               </>
             ) : (
               <>
                 <Play className="w-3 h-3 fill-current" />
-                <span>Tocar</span>
+                <span>{t("editor.play")}</span>
               </>
             )}
           </button>
@@ -567,11 +571,11 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
           <button
             onClick={handleSplitAtPlayhead}
             disabled={!payload}
-            title="Dividir clipe na posição do Playhead (Tecla S)"
+            title={t("editor.splitTooltip")}
             className="h-8 px-2.5 rounded-lg bg-app-card hover:bg-app-hover border border-app-border text-xs font-semibold text-app-text flex items-center gap-1.5 transition-colors"
           >
             <Scissors className="w-3.5 h-3.5 text-app-accent" />
-            <span>Dividir</span>
+            <span>{t("editor.split")}</span>
             <kbd className="px-1 py-[1px] rounded bg-app-bg border border-app-border font-mono text-[9px] text-app-accent">
               S
             </kbd>
@@ -580,21 +584,21 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
           <button
             onClick={() => handleDeleteSelectedClip(false)}
             disabled={!selectedClipId}
-            title="Excluir segmento selecionado (Delete)"
+            title={t("editor.deleteTooltip")}
             className="h-8 px-2.5 rounded-lg bg-app-card hover:bg-red-500/15 disabled:opacity-35 border border-app-border text-xs font-semibold text-red-400 flex items-center gap-1 transition-colors"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Excluir</span>
+            <span className="hidden md:inline">{t("editor.delete")}</span>
           </button>
 
           <button
             onClick={() => handleDeleteSelectedClip(true)}
             disabled={!selectedClipId}
-            title="Excluir segmento e fechar espaço vazio (Shift+Delete / Ripple)"
+            title={t("editor.rippleTooltip")}
             className="h-8 px-2.5 rounded-lg bg-app-card hover:bg-amber-500/15 disabled:opacity-35 border border-app-border text-xs font-semibold text-amber-300 flex items-center gap-1 transition-colors"
           >
             <ArrowLeftRight className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">Ripple</span>
+            <span className="hidden xl:inline">{t("editor.ripple")}</span>
           </button>
 
           <div className="h-4 w-px bg-app-border mx-1" />
@@ -602,7 +606,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
           <button
             onClick={handleUndo}
             disabled={undoStack.length === 0}
-            title="Desfazer (Ctrl+Z)"
+            title={t("editor.undoTooltip")}
             className="w-8 h-8 rounded-lg bg-app-card hover:bg-app-hover disabled:opacity-30 border border-app-border flex items-center justify-center text-app-text transition-colors"
           >
             <Undo2 className="w-3.5 h-3.5" />
@@ -611,7 +615,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
           <button
             onClick={handleRedo}
             disabled={redoStack.length === 0}
-            title="Refazer (Ctrl+Y)"
+            title={t("editor.redoTooltip")}
             className="w-8 h-8 rounded-lg bg-app-card hover:bg-app-hover disabled:opacity-30 border border-app-border flex items-center justify-center text-app-text transition-colors"
           >
             <Redo2 className="w-3.5 h-3.5" />
@@ -648,8 +652,8 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
             <AudioWaveform className="w-10 h-10 text-app-accent animate-pulse mb-3" />
             <p className="text-xs font-semibold text-app-text">
               {sounds.length === 0
-                ? "Adicione um áudio na Biblioteca para editar na Timeline"
-                : "Carregando amostras de áudio..."}
+                ? t("editor.emptyLibrary")
+                : t("editor.loadingSamples")}
             </p>
           </div>
         ) : (
@@ -658,21 +662,25 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
             <div className="space-y-2">
               <div className="flex items-center justify-between text-[11px] text-app-muted px-1">
                 <span>
-                  Clique na onda para posicionar/pular a agulha •{" "}
-                  <strong className="text-app-accent font-mono">Espaço</strong> para tocar/parar •{" "}
-                  <strong className="text-app-accent font-mono">S</strong> para cortar no ponto atual • Arraste os blocos para mover
+                  {t("editor.hintPrefix")}{" "}
+                  <strong className="text-app-accent font-mono">
+                    {t("editor.hintSpace")}
+                  </strong>{" "}
+                  {t("editor.hintPlay")}{" "}
+                  <strong className="text-app-accent font-mono">S</strong>{" "}
+                  {t("editor.hintCut")}
                 </span>
                 <button
                   onClick={() => {
                     commitClipsChange(
                       [payload.initial_clip],
-                      "Timeline restaurada ao estado original"
+                      t("editor.resetFeedback")
                     );
                     setSelectedClipId(payload.initial_clip.id);
                   }}
                   className="text-[11px] font-semibold text-app-muted hover:text-app-text flex items-center gap-1"
                 >
-                  <RotateCcw className="w-3 h-3" /> Resetar Cortes
+                  <RotateCcw className="w-3 h-3" /> {t("editor.resetCuts")}
                 </button>
               </div>
 
@@ -698,10 +706,12 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
               <div className="flex flex-wrap items-center gap-4">
                 <div className="px-3 py-1.5 rounded-xl bg-app-inset border border-app-border">
                   <span className="text-[9px] font-bold uppercase tracking-wider text-app-subtle block">
-                    Segmento Ativo
+                    {t("editor.activeClip")}
                   </span>
                   <span className="text-xs font-bold text-app-text">
-                    {selectedClip ? selectedClip.label : "Nenhum selecionado"}
+                    {selectedClip
+                      ? selectedClip.label
+                      : t("editor.noneSelected")}
                   </span>
                 </div>
 
@@ -709,7 +719,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
                   <div className="flex items-center gap-3 px-3 py-1.5 rounded-xl bg-app-inset border border-app-border">
                     <Volume2 className="w-3.5 h-3.5 text-app-accent" />
                     <span className="text-[11px] text-app-muted">
-                      Ganho do Clipe:
+                      {t("editor.clipGain")}
                     </span>
                     <input
                       type="range"
@@ -741,7 +751,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
                   type="text"
                   value={newAudioTitle}
                   onChange={(e) => setNewAudioTitle(e.target.value)}
-                  placeholder="Nome do novo arquivo..."
+                  placeholder={t("editor.newFilePlaceholder")}
                   className="h-8 px-3 rounded-lg bg-app-bg border border-app-border text-xs text-app-text focus:outline-none focus:border-app-accent w-48 sm:w-56"
                 />
 
@@ -749,7 +759,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
                   onClick={() => setActiveTab("all_sounds")}
                   className="h-8 px-3 rounded-lg bg-app-card hover:bg-app-hover border border-app-border text-xs font-medium text-app-muted hover:text-app-text transition-colors"
                 >
-                  Voltar
+                  {t("editor.back")}
                 </button>
 
                 <button
@@ -758,7 +768,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
                   className="h-8 px-3 rounded-lg bg-app-card hover:bg-amber-500/15 border border-app-border hover:border-amber-500/40 text-xs font-semibold text-amber-300 flex items-center gap-1.5 transition-colors"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  <span>Substituir Original</span>
+                  <span>{t("editor.replaceOriginal")}</span>
                 </button>
 
                 <button
@@ -767,7 +777,9 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
                   className="h-8 px-4 rounded-lg bg-app-accent hover:brightness-110 disabled:opacity-40 text-black font-bold text-xs flex items-center gap-1.5 shadow-lime transition-all"
                 >
                   <CopyPlus className="w-3.5 h-3.5" />
-                  <span>{isExporting ? "Salvando..." : "Salvar como Novo"}</span>
+                  <span>
+                    {isExporting ? t("editor.saving") : t("editor.saveAsNew")}
+                  </span>
                 </button>
               </div>
             </div>
@@ -777,11 +789,12 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
 
       <ConfirmDialog
         open={showReplaceConfirm}
-        title="Sobrescrever arquivo original?"
-        description={`O arquivo "${payload?.title}" será atualizado permanentemente com a versão cortada (${formatDuration(
-          editedDurationMs
-        )}). Para preservar o arquivo original intacto, cancele e utilize "Salvar como Novo".`}
-        confirmLabel="Substituir Original"
+        title={t("editor.replaceTitle")}
+        description={t("editor.replaceDesc", {
+          title: payload?.title || "",
+          duration: formatDuration(editedDurationMs),
+        })}
+        confirmLabel={t("editor.replaceOriginal")}
         variant="danger"
         onConfirm={() => handleExport(true)}
         onCancel={() => setShowReplaceConfirm(false)}

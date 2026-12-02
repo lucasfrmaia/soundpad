@@ -16,7 +16,6 @@ export type ViewMode = "grid" | "list";
 export type NavigationTab =
   | "all_sounds"
   | "favorites"
-  | "recent"
   | "collection"
   | "app_bridge"
   | "downloader"

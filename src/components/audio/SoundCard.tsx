@@ -19,6 +19,7 @@ import {
   FolderPlus,
   Clock,
 } from "lucide-react";
+import { useI18n } from "@/i18n";
 import {
   CollectionRecord,
   PlaybackVoiceStatus,
@@ -91,6 +92,7 @@ export const SoundCard: React.FC<SoundCardProps> = ({
   onOpenLocation,
   onToggleCollection,
 }) => {
+  const { t } = useI18n();
   const {
     attributes,
     listeners,
@@ -280,7 +282,11 @@ export const SoundCard: React.FC<SoundCardProps> = ({
           {/* Circular Play / Stop Button */}
           <button
             type="button"
-            aria-label={(isPlaying ? "Parar " : "Reproduzir ") + sound.title}
+            aria-label={
+              isPlaying
+                ? t("card.stop", { title: sound.title })
+                : t("card.play", { title: sound.title })
+            }
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
@@ -312,7 +318,7 @@ export const SoundCard: React.FC<SoundCardProps> = ({
                 className="flex items-center gap-1"
               >
                 <input
-                  aria-label="Nome do áudio"
+                  aria-label={t("card.renameInput")}
                   autoFocus
                   value={renameValue}
                   onChange={(e) => setRenameValue(e.target.value)}
@@ -326,14 +332,14 @@ export const SoundCard: React.FC<SoundCardProps> = ({
                 />
                 <button
                   type="submit"
-                  aria-label="Salvar nome"
+                  aria-label={t("card.saveName")}
                   className="p-1 rounded text-app-accent hover:bg-app-accent/15"
                 >
                   <Check className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
-                  aria-label="Cancelar alteração"
+                  aria-label={t("card.cancelRename")}
                   onClick={() => {
                     setIsRenaming(false);
                     setRenameValue(sound.title);
@@ -385,13 +391,13 @@ export const SoundCard: React.FC<SoundCardProps> = ({
                 type="button"
                 title={
                   sound.is_favorite
-                    ? "Remove from favorites"
-                    : "Add to favorites"
+                    ? t("card.removeFavorite")
+                    : t("card.addFavorite")
                 }
                 aria-label={
                   sound.is_favorite
-                    ? "Remove from favorites"
-                    : "Add to favorites"
+                    ? t("card.removeFavorite")
+                    : t("card.addFavorite")
                 }
                 onClick={() => onToggleFavorite(sound)}
                 className={`w-8 h-8 rounded-[10px] border flex items-center justify-center transition-colors ${
@@ -411,8 +417,8 @@ export const SoundCard: React.FC<SoundCardProps> = ({
             <button
               type="button"
               aria-expanded={isExpanded}
-              title="Volume & speed controls"
-              aria-label="Volume and speed controls"
+              title={t("card.volumeSpeedControls")}
+              aria-label={t("card.volumeSpeedControls")}
               onClick={() => onToggleExpandControls(sound.id)}
               className={`w-8 h-8 rounded-[10px] border flex items-center justify-center transition-all ${
                 isExpanded
@@ -428,8 +434,8 @@ export const SoundCard: React.FC<SoundCardProps> = ({
             <button
               ref={menuButtonRef}
               type="button"
-              title="More options"
-              aria-label={"More options for " + sound.title}
+              title={t("card.moreOptions", { title: sound.title })}
+              aria-label={t("card.moreOptions", { title: sound.title })}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen((v) => !v)}
@@ -455,8 +461,8 @@ export const SoundCard: React.FC<SoundCardProps> = ({
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
-                  title="Reset volume to 100%"
-                  aria-label="Reset volume to 100%"
+                  title={t("card.resetVolume")}
+                  aria-label={t("card.resetVolume")}
                   onClick={() => changeGain(1)}
                   className="w-4 flex items-center justify-center text-app-subtle hover:text-app-accent transition-colors shrink-0"
                 >
@@ -473,7 +479,7 @@ export const SoundCard: React.FC<SoundCardProps> = ({
                     max={200}
                     step={1}
                     value={gainPercent}
-                    aria-label="Volume"
+                    aria-label={t("card.volume")}
                     aria-valuetext={gainPercent + "%"}
                     onChange={(e) => changeGain(Number(e.target.value) / 100)}
                   />
@@ -487,8 +493,8 @@ export const SoundCard: React.FC<SoundCardProps> = ({
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
-                  title="Reset speed to 1.00x"
-                  aria-label="Reset speed to 1.00x"
+                  title={t("card.resetSpeed")}
+                  aria-label={t("card.resetSpeed")}
                   onClick={() => changeSpeed(1)}
                   className="w-4 flex items-center justify-center text-app-subtle hover:text-app-accent transition-colors shrink-0"
                 >
@@ -505,7 +511,7 @@ export const SoundCard: React.FC<SoundCardProps> = ({
                     max={100}
                     step={1}
                     value={speedSliderPos}
-                    aria-label="Speed"
+                    aria-label={t("card.speed")}
                     aria-valuetext={localSpeed.toFixed(2) + "x"}
                     onChange={(e) => changeSpeed(sliderPosToSpeed(Number(e.target.value)))}
                   />
@@ -528,7 +534,7 @@ export const SoundCard: React.FC<SoundCardProps> = ({
       <div
         ref={menuRef}
         role="menu"
-        aria-label={"Ações de " + sound.title}
+        aria-label={t("card.moreOptions", { title: sound.title })}
         className="sound-context-menu"
         style={menuPosition}
         onClick={(e) => e.stopPropagation()}
@@ -543,7 +549,7 @@ export const SoundCard: React.FC<SoundCardProps> = ({
           className="w-full px-3 py-2 flex items-center gap-2.5 text-app-text hover:bg-app-hover"
         >
           <AudioWaveform className="w-3.5 h-3.5 text-app-accent" />
-          <span>Edit audio</span>
+          <span>{t("card.menu.editAudio")}</span>
         </button>
 
         <button
@@ -556,7 +562,7 @@ export const SoundCard: React.FC<SoundCardProps> = ({
           className="w-full px-3 py-2 flex items-center gap-2.5 text-app-text hover:bg-app-hover"
         >
           <Edit3 className="w-3.5 h-3.5 text-app-muted" />
-          <span>Rename</span>
+          <span>{t("card.menu.rename")}</span>
         </button>
 
         <button
@@ -575,14 +581,16 @@ export const SoundCard: React.FC<SoundCardProps> = ({
             }`}
           />
           <span>
-            {sound.is_favorite ? "Remove from favorites" : "Add to favorites"}
+            {sound.is_favorite
+              ? t("card.removeFavorite")
+              : t("card.addFavorite")}
           </span>
         </button>
 
         {collections.length > 0 && (
           <div className="my-1 pt-1 border-t border-app-border">
             <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-app-subtle flex items-center gap-1.5">
-              <FolderPlus className="w-3 h-3" /> Collections
+              <FolderPlus className="w-3 h-3" /> {t("card.menu.collections")}
             </div>
             {collections.map((col) => {
               const inCol = col.sound_ids.includes(sound.id);
@@ -613,7 +621,7 @@ export const SoundCard: React.FC<SoundCardProps> = ({
           className="w-full px-3 py-2 flex items-center gap-2.5 text-app-text hover:bg-app-hover"
         >
           <FolderOpen className="w-3.5 h-3.5 text-app-muted" />
-          <span>Open file location</span>
+          <span>{t("card.menu.openLocation")}</span>
         </button>
 
         <div className="my-1 border-t border-app-border" />
@@ -627,7 +635,7 @@ export const SoundCard: React.FC<SoundCardProps> = ({
           className="w-full px-3 py-2 flex items-center gap-2.5 text-amber-400 hover:bg-amber-500/10"
         >
           <XCircle className="w-3.5 h-3.5" />
-          <span>Remove from library</span>
+          <span>{t("card.menu.removeFromLibrary")}</span>
         </button>
 
         <button
@@ -639,7 +647,7 @@ export const SoundCard: React.FC<SoundCardProps> = ({
           className="w-full px-3 py-2 flex items-center gap-2.5 text-red-400 hover:bg-red-500/10"
         >
           <Trash2 className="w-3.5 h-3.5" />
-          <span>Move to Trash</span>
+          <span>{t("card.menu.moveToTrash")}</span>
         </button>
       </div>
     );

@@ -9,6 +9,7 @@ import { MediaDownloaderView } from "@/features/downloads/MediaDownloaderView";
 import { WaveformEditorView } from "@/features/editor/WaveformEditorView";
 import { SettingsView } from "@/features/settings/SettingsView";
 import { useEngineSyncAndShortcuts } from "@/hooks/useGlobalShortcuts";
+import { resolveLocale, useI18n } from "@/i18n";
 import {
   apiCreateCollection,
   apiDeleteSoundPermanently,
@@ -39,12 +40,14 @@ export const App: React.FC = () => {
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const { t } = useI18n();
   const {
     activeTab,
     activeVoices,
     activeOutputDevice,
     appCaptureStatus,
     setAppCaptureStatus,
+    setLanguage,
     notifications,
     dismissNotification,
     pushNotification,
@@ -67,6 +70,13 @@ export const App: React.FC = () => {
 
   useEngineSyncAndShortcuts(settings, sounds);
 
+  // Sync persisted language setting into Zustand i18n store & HTML lang attribute
+  useEffect(() => {
+    const resolved = resolveLocale(settings?.language);
+    setLanguage(resolved);
+    document.documentElement.lang = resolved;
+  }, [settings?.language, setLanguage]);
+
   // CRITICAL SAFETY: Immediately disable app-to-mic capture whenever leaving the App Mic tab
   useEffect(() => {
     if (activeTab !== "app_bridge" && appCaptureStatus.active) {
@@ -75,13 +85,13 @@ export const App: React.FC = () => {
           setAppCaptureStatus(stopped);
           pushNotification({
             type: "info",
-            title: "Transmissão de aplicativo encerrada",
-            message: "Desativada automaticamente ao sair da aba App Mic.",
+            title: t("toast.appBridgeAutoStopped"),
+            message: t("toast.appBridgeAutoStoppedMsg"),
           });
         })
         .catch(() => {});
     }
-  }, [activeTab, appCaptureStatus.active, setAppCaptureStatus, pushNotification]);
+  }, [activeTab, appCaptureStatus.active, setAppCaptureStatus, pushNotification, t]);
 
   // Also ensure capture stops cleanly if window unloads/reloads
   useEffect(() => {
@@ -120,6 +130,7 @@ export const App: React.FC = () => {
   }, [settings?.theme]);
 
   const handleUpdateSettings = async (next: AppSettings) => {
+    setLanguage(resolveLocale(next.language));
     await apiUpdateSettings(next);
     queryClient.setQueryData(["settings"], next);
   };
@@ -130,10 +141,10 @@ export const App: React.FC = () => {
         const { open: openDialog } = await import("@tauri-apps/plugin-dialog");
         const selected = await openDialog({
           multiple: true,
-          title: "Importar Arquivos de Áudio para o Soundpad",
+          title: t("toast.importDialogTitle"),
           filters: [
             {
-              name: "Arquivos de Áudio",
+              name: t("toast.importFilterName"),
               extensions: ["mp3", "wav", "flac", "ogg", "m4a", "aac"],
             },
           ],
@@ -144,13 +155,13 @@ export const App: React.FC = () => {
           await queryClient.invalidateQueries({ queryKey: ["sounds"] });
           pushNotification({
             type: "success",
-            title: `${imported.length} arquivo(s) importado(s)`,
+            title: t("toast.importedCount", { count: imported.length }),
           });
         }
       } catch (err) {
         pushNotification({
           type: "error",
-          title: "Erro ao importar arquivos",
+          title: t("toast.importError"),
           message: err instanceof Error ? err.message : String(err),
         });
       }
@@ -170,12 +181,12 @@ export const App: React.FC = () => {
       await queryClient.invalidateQueries({ queryKey: ["sounds"] });
       pushNotification({
         type: "success",
-        title: `${imported.length} áudio(s) importado(s) com sucesso!`,
+        title: t("toast.importedCount", { count: imported.length }),
       });
     } catch (err) {
       pushNotification({
         type: "error",
-        title: "Formato não suportado ou falha ao decodificar",
+        title: t("toast.importDecodeError"),
         message: err instanceof Error ? err.message : String(err),
       });
     } finally {
@@ -194,7 +205,7 @@ export const App: React.FC = () => {
     } catch (err) {
       pushNotification({
         type: "error",
-        title: "Erro na reprodução",
+        title: t("toast.playError"),
         message: err instanceof Error ? err.message : String(err),
       });
     }
@@ -240,13 +251,13 @@ export const App: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ["sounds"] });
       pushNotification({
         type: "success",
-        title: "Áudio renomeado",
+        title: t("toast.renamed"),
         message: newTitle,
       });
     } catch (err) {
       pushNotification({
         type: "error",
-        title: "Falha ao renomear",
+        title: t("toast.renameError"),
         message: err instanceof Error ? err.message : String(err),
       });
     }
@@ -257,8 +268,8 @@ export const App: React.FC = () => {
     queryClient.invalidateQueries({ queryKey: ["sounds"] });
     pushNotification({
       type: "info",
-      title: "Removido da biblioteca",
-      message: "O arquivo original foi mantido intacto no computador.",
+      title: t("toast.removedTitle"),
+      message: t("toast.removedMsg"),
     });
   };
 
@@ -268,12 +279,12 @@ export const App: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ["sounds"] });
       pushNotification({
         type: "info",
-        title: "Arquivo enviado para a Lixeira",
+        title: t("toast.trashedTitle"),
       });
     } catch (err) {
       pushNotification({
         type: "error",
-        title: "Erro ao excluir arquivo",
+        title: t("toast.trashError"),
         message: err instanceof Error ? err.message : String(err),
       });
     }
@@ -289,7 +300,7 @@ export const App: React.FC = () => {
     queryClient.invalidateQueries({ queryKey: ["collections"] });
     pushNotification({
       type: "success",
-      title: `Coleção "${name}" criada`,
+      title: t("toast.collectionCreated", { name }),
     });
   };
 
@@ -301,7 +312,7 @@ export const App: React.FC = () => {
     queryClient.invalidateQueries({ queryKey: ["collections"] });
     pushNotification({
       type: "info",
-      title: added ? "Adicionado à coleção" : "Removido da coleção",
+      title: added ? t("toast.collectionAdded") : t("toast.collectionRemoved"),
     });
   };
 
@@ -312,7 +323,7 @@ export const App: React.FC = () => {
     queryClient.invalidateQueries({ queryKey: ["sounds"] });
     pushNotification({
       type: "success",
-      title: "Pacote de áudios reais WAV PCM carregado!",
+      title: t("toast.samplePackLoaded"),
     });
   };
 
@@ -373,10 +384,11 @@ export const App: React.FC = () => {
         <div className="flex items-center gap-2.5">
           <span className="w-2 h-2 rounded-full bg-app-accent shadow-lime-sm shrink-0" />
           <span className="text-[12px] font-extrabold tracking-[0.14em] text-app-text uppercase">
-            SOUNDPAD
+            {t("app.brand")}
           </span>
           <span className="px-2 py-0.5 rounded-md bg-app-card border border-app-border text-[10px] font-mono text-app-muted tabular-nums">
-            {sounds.length} {sounds.length === 1 ? "sound" : "sounds"}
+            {sounds.length}{" "}
+            {sounds.length === 1 ? t("app.soundSingular") : t("app.soundPlural")}
           </span>
         </div>
 
@@ -389,10 +401,10 @@ export const App: React.FC = () => {
                 setAppCaptureStatus(stopped);
                 pushNotification({
                   type: "info",
-                  title: "Transmissão de aplicativo desativada",
+                  title: t("toast.appBridgeStopped"),
                 });
               }}
-              title="Clique para parar imediatamente a transmissão do aplicativo para o microfone"
+              title={t("app.liveMicStopTooltip")}
               className="h-7 px-2.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/50 text-red-400 text-[11px] font-bold flex items-center gap-1.5 shadow-[0_0_14px_rgba(239,68,68,0.2)] transition-colors"
             >
               <span className="relative flex h-2 w-2">
@@ -401,7 +413,7 @@ export const App: React.FC = () => {
               </span>
               <Radio className="w-3 h-3" />
               <span className="max-w-[160px] truncate">
-                AO VIVO: {appCaptureStatus.app_name}
+                {t("app.liveMicPill", { app: appCaptureStatus.app_name || "" })}
               </span>
               <X className="w-3 h-3 opacity-80" />
             </button>
@@ -411,11 +423,13 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={handleStopAll}
-              title={`Stop all (${effectiveSettings.stop_all_hotkey})`}
+              title={t("app.stopAllTitle", {
+                hotkey: effectiveSettings.stop_all_hotkey,
+              })}
               className="h-7 px-2.5 rounded-lg bg-red-500/12 hover:bg-red-500/20 border border-red-500/35 text-red-400 text-[11px] font-semibold flex items-center gap-1.5 transition-colors"
             >
               <Square className="w-2.5 h-2.5 fill-current" />
-              <span>Stop all ({activeVoiceCount})</span>
+              <span>{t("app.stopAll", { count: activeVoiceCount })}</span>
               <kbd className="hidden sm:inline px-1 py-[1px] rounded bg-black/30 text-[9px] font-mono text-red-300">
                 {effectiveSettings.stop_all_hotkey}
               </kbd>
@@ -518,7 +532,7 @@ export const App: React.FC = () => {
                 </div>
               </div>
               <button
-                aria-label="Fechar notificação"
+                aria-label={t("app.closeNotification")}
                 onClick={() => dismissNotification(n.id)}
                 className="text-app-subtle hover:text-app-text"
               >

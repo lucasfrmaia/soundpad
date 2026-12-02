@@ -9,10 +9,10 @@ import {
   ChevronDown,
   Star,
   Library,
-  Zap,
   FolderOpen,
   Check,
 } from "lucide-react";
+import { useI18n, TranslationKey } from "@/i18n";
 import { useSoundpadStore } from "@/stores/useSoundpadStore";
 import { CollectionRecord, SortMode } from "@/types/soundpad";
 
@@ -27,15 +27,15 @@ interface LibraryHeaderProps {
   onOpenFolderSettings: () => void;
 }
 
-const sorts: { value: SortMode; label: string }[] = [
-  { value: "custom_order", label: "Custom order" },
-  { value: "name_asc", label: "Name: A → Z" },
-  { value: "name_desc", label: "Name: Z → A" },
-  { value: "newest", label: "Newest first" },
-  { value: "oldest", label: "Oldest first" },
-  { value: "duration_asc", label: "Shortest first" },
-  { value: "duration_desc", label: "Longest first" },
-  { value: "most_played", label: "Most played" },
+const sortKeys: { value: SortMode; labelKey: TranslationKey }[] = [
+  { value: "custom_order", labelKey: "header.sort.custom_order" },
+  { value: "name_asc", labelKey: "header.sort.name_asc" },
+  { value: "name_desc", labelKey: "header.sort.name_desc" },
+  { value: "newest", labelKey: "header.sort.newest" },
+  { value: "oldest", labelKey: "header.sort.oldest" },
+  { value: "duration_asc", labelKey: "header.sort.duration_asc" },
+  { value: "duration_desc", labelKey: "header.sort.duration_desc" },
+  { value: "most_played", labelKey: "header.sort.most_played" },
 ];
 
 export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
@@ -46,6 +46,7 @@ export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
   onAddSoundFiles,
   onOpenFolderSettings,
 }) => {
+  const { t } = useI18n();
   const {
     activeTab,
     searchQuery,
@@ -91,8 +92,9 @@ export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
     };
   }, [sortOpen]);
 
-  const currentSortLabel =
-    sorts.find((s) => s.value === sortMode)?.label || "Custom order";
+  const currentSortKey =
+    sortKeys.find((s) => s.value === sortMode)?.labelKey ||
+    "header.sort.custom_order";
 
   const isDefaultBoard = activeTab === "all_sounds";
 
@@ -104,9 +106,9 @@ export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
         <div className="flex items-center gap-3 mr-1">
           {isDefaultBoard ? (
             <h1 className="text-[16px] font-black tracking-[0.06em] leading-[1.05] text-app-text uppercase">
-              SOUND
+              {t("header.soundWord")}
               <br />
-              BOARD
+              {t("header.boardWord")}
             </h1>
           ) : (
             <h1 className="text-[17px] font-black tracking-[0.04em] leading-tight text-app-text uppercase max-w-[180px] truncate">
@@ -115,7 +117,8 @@ export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
           )}
 
           <span className="px-2.5 py-1 rounded-full bg-app-card border border-app-border text-[11px] font-medium text-app-muted leading-none text-center tabular-nums">
-            {totalCount} {totalCount === 1 ? "sound" : "sounds"}
+            {totalCount}{" "}
+            {totalCount === 1 ? t("app.soundSingular") : t("app.soundPlural")}
           </span>
         </div>
 
@@ -125,16 +128,16 @@ export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
           <input
             ref={searchRef}
             type="text"
-            aria-label="Search sounds"
+            aria-label={t("header.searchPlaceholder")}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search sounds..."
+            placeholder={t("header.searchPlaceholder")}
             className="w-full h-9 pl-9 pr-7 rounded-xl bg-app-inset border border-app-border focus:border-app-accent/60 text-xs text-app-text placeholder:text-app-subtle focus:outline-none transition-colors"
           />
           {searchQuery && (
             <button
               type="button"
-              aria-label="Clear search"
+              aria-label={t("header.clearSearch")}
               onClick={() => setSearchQuery("")}
               className="absolute right-2.5 top-1/2 -translate-y-1/2 text-app-subtle hover:text-app-text"
             >
@@ -155,7 +158,7 @@ export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
             aria-expanded={sortOpen}
             className="h-9 px-3 rounded-xl bg-app-inset hover:bg-app-card border border-app-border hover:border-app-border-strong text-xs font-medium text-app-text flex items-center gap-2.5 transition-colors"
           >
-            <span className="whitespace-nowrap">{currentSortLabel}</span>
+            <span className="whitespace-nowrap">{t(currentSortKey)}</span>
             <ChevronDown className="w-3.5 h-3.5 text-app-subtle" />
           </button>
 
@@ -164,7 +167,7 @@ export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
               role="listbox"
               className="absolute left-0 top-11 w-48 rounded-xl bg-app-card border border-app-border-strong shadow-popover py-1.5 z-50"
             >
-              {sorts.map((s) => {
+              {sortKeys.map((s) => {
                 const active = s.value === sortMode;
                 return (
                   <button
@@ -182,7 +185,7 @@ export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
                         : "text-app-text hover:bg-app-hover"
                     }`}
                   >
-                    <span>{s.label}</span>
+                    <span>{t(s.labelKey)}</span>
                     {active && <Check className="w-3.5 h-3.5 text-app-accent" />}
                   </button>
                 );
@@ -196,13 +199,13 @@ export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
         {/* View Switcher (Grid / List) */}
         <div
           role="group"
-          aria-label="View mode"
+          aria-label={t("header.viewMode")}
           className="h-9 p-1 rounded-xl bg-app-inset border border-app-border flex items-center gap-0.5"
         >
           <button
             type="button"
-            aria-label="Grid view"
-            title="Grid view"
+            aria-label={t("header.gridView")}
+            title={t("header.gridView")}
             aria-pressed={viewMode === "grid"}
             onClick={() => setViewMode("grid")}
             className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${
@@ -215,8 +218,8 @@ export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
           </button>
           <button
             type="button"
-            aria-label="List view"
-            title="List view"
+            aria-label={t("header.listView")}
+            title={t("header.listView")}
             aria-pressed={viewMode === "list"}
             onClick={() => setViewMode("list")}
             className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${
@@ -233,10 +236,12 @@ export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            title="Favorites"
-            aria-label="Favorites"
+            title={t("sidebar.favorites")}
+            aria-label={t("sidebar.favorites")}
             onClick={() =>
-              setActiveTab(activeTab === "favorites" ? "all_sounds" : "favorites")
+              setActiveTab(
+                activeTab === "favorites" ? "all_sounds" : "favorites"
+              )
             }
             className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-all ${
               activeTab === "favorites"
@@ -253,8 +258,8 @@ export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
 
           <button
             type="button"
-            title="All Sounds"
-            aria-label="All Sounds"
+            title={t("sidebar.allSounds")}
+            aria-label={t("sidebar.allSounds")}
             onClick={() => setActiveTab("all_sounds")}
             className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-all ${
               activeTab === "all_sounds"
@@ -265,28 +270,12 @@ export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
             <Library className="w-4 h-4" />
           </button>
 
-          <button
-            type="button"
-            title="Recent Sounds"
-            aria-label="Recent Sounds"
-            onClick={() =>
-              setActiveTab(activeTab === "recent" ? "all_sounds" : "recent")
-            }
-            className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-all ${
-              activeTab === "recent"
-                ? "bg-app-accent/14 border-app-accent/45 text-app-accent"
-                : "bg-app-inset border-app-border text-app-subtle hover:text-app-text hover:border-app-border-strong"
-            }`}
-          >
-            <Zap className="w-4 h-4" />
-          </button>
-
           <div className="hidden sm:block h-5 w-px bg-app-border mx-0.5" />
 
           <button
             type="button"
-            title="Library folder & audio settings"
-            aria-label="Library folder settings"
+            title={t("header.folderSettings")}
+            aria-label={t("header.folderSettings")}
             onClick={onOpenFolderSettings}
             className="w-9 h-9 rounded-xl bg-app-inset border border-app-border hover:border-app-border-strong text-app-subtle hover:text-app-text flex items-center justify-center transition-colors"
           >
@@ -301,7 +290,7 @@ export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
           className="ml-auto h-10 px-4 rounded-xl bg-app-accent-bright hover:brightness-105 active:scale-[0.98] text-[#090c05] font-extrabold text-xs tracking-[0.06em] uppercase flex items-center gap-1.5 shadow-lime shrink-0 transition-all"
         >
           <Plus className="w-4 h-4 stroke-[2.6]" />
-          <span>ADD SOUND</span>
+          <span>{t("header.addSound")}</span>
         </button>
       </div>
 
@@ -310,7 +299,7 @@ export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
         <button
           type="button"
           onClick={onOpenFolderSettings}
-          title="Configure audio output device"
+          title={t("header.configureOutput")}
           className="inline-flex items-center gap-2 text-[11px] font-medium text-app-subtle hover:text-app-muted transition-colors"
         >
           <span
@@ -320,7 +309,9 @@ export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
                 : "bg-app-amber"
             }`}
           />
-          <span className="truncate">Output: {outputDeviceName}</span>
+          <span className="truncate">
+            {t("header.outputPrefix")} {outputDeviceName}
+          </span>
         </button>
       </div>
     </header>

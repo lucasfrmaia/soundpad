@@ -4,7 +4,6 @@ import {
   Radio,
   Clapperboard,
   Scissors,
-  Clock,
   Settings,
   Headphones,
   Library,
@@ -16,6 +15,7 @@ import {
   Check,
   X,
 } from "lucide-react";
+import { useI18n } from "@/i18n";
 import { useSoundpadStore } from "@/stores/useSoundpadStore";
 import { AppSettings, CollectionRecord, SoundRecord } from "@/types/soundpad";
 
@@ -34,6 +34,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   collections,
   onCreateCollection,
 }) => {
+  const { t } = useI18n();
   const {
     activeTab,
     selectedCollectionId,
@@ -50,7 +51,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isSoundsSection =
     activeTab === "all_sounds" ||
     activeTab === "favorites" ||
-    activeTab === "recent" ||
     activeTab === "collection";
 
   const favoritesCount = useMemo(
@@ -75,7 +75,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     } catch {
       pushNotification({
         type: "error",
-        title: "Não foi possível criar a coleção",
+        title: t("sidebar.collectionCreateError"),
       });
     } finally {
       setSaving(false);
@@ -85,7 +85,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const railItems = [
     {
       id: "sounds",
-      label: "Sounds",
+      label: t("nav.sounds"),
       icon: Mic,
       active: isSoundsSection,
       isLiveBadge: false,
@@ -93,7 +93,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: "app_bridge",
-      label: "App Mic",
+      label: t("nav.appMic"),
       icon: Radio,
       active: activeTab === "app_bridge",
       isLiveBadge: appCaptureStatus.active,
@@ -101,7 +101,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: "media",
-      label: "Media",
+      label: t("nav.media"),
       icon: Clapperboard,
       active: activeTab === "downloader",
       isLiveBadge: false,
@@ -109,19 +109,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: "audio",
-      label: "Audio",
+      label: t("nav.audio"),
       icon: Scissors,
       active: activeTab === "editor",
       isLiveBadge: false,
       onClick: () => setActiveTab("editor"),
-    },
-    {
-      id: "recent",
-      label: "Recent",
-      icon: Clock,
-      active: activeTab === "recent",
-      isLiveBadge: false,
-      onClick: () => setActiveTab("recent"),
     },
   ];
 
@@ -129,17 +121,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <div className="flex h-full shrink-0 select-none">
       {/* Column 1: Slim Icon Rail */}
       <nav
-        aria-label="Navegação principal"
+        aria-label={t("nav.mainAria")}
         className="w-[62px] h-full bg-app-rail border-r border-app-border flex flex-col items-center justify-between py-3 px-1.5 shrink-0"
       >
         <div className="flex flex-col items-center gap-2 w-full">
           {railItems.map((item) => {
             const Icon = item.icon;
-            // For "Sounds" rail item, highlight when on all_sounds / favorites / collection (not recent if recent has its own highlight, or highlight Sounds for main library)
-            const isHighlighted =
-              item.id === "sounds"
-                ? isSoundsSection && activeTab !== "recent"
-                : item.active;
+            const isHighlighted = item.active;
             return (
               <button
                 key={item.id}
@@ -147,7 +135,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClick={item.onClick}
                 title={
                   item.isLiveBadge && appCaptureStatus.app_name
-                    ? `AO VIVO no Microfone: ${appCaptureStatus.app_name}`
+                    ? t("nav.liveTooltip", { app: appCaptureStatus.app_name })
                     : item.label
                 }
                 aria-current={isHighlighted ? "page" : undefined}
@@ -189,7 +177,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button
           type="button"
           onClick={() => setActiveTab("settings")}
-          title="Settings"
+          title={t("nav.settings")}
           aria-current={activeTab === "settings" ? "page" : undefined}
           className={`w-[50px] py-2 rounded-xl flex flex-col items-center justify-center gap-1 border transition-all ${
             activeTab === "settings"
@@ -197,13 +185,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
               : "bg-transparent border-transparent text-app-subtle hover:text-app-text hover:bg-app-hover/60"
           }`}
         >
-          <Settings className="w-[18px] h-[18px]" strokeWidth={activeTab === "settings" ? 2.2 : 1.8} />
+          <Settings
+            className="w-[18px] h-[18px]"
+            strokeWidth={activeTab === "settings" ? 2.2 : 1.8}
+          />
           <span
             className={`text-[10px] leading-none font-medium tracking-tight ${
               activeTab === "settings" ? "text-app-accent font-semibold" : ""
             }`}
           >
-            Settings
+            {t("nav.settings")}
           </span>
         </button>
       </nav>
@@ -211,7 +202,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Column 2: Library & Collections Panel (Visible on Soundboard views) */}
       {isSoundsSection && (
         <aside
-          aria-label="Biblioteca e Coleções"
+          aria-label={t("nav.libraryAria")}
           className="library-sidebar-panel w-[242px] h-full border-r border-app-border hidden md:flex flex-col shrink-0 overflow-hidden"
         >
           {/* Library Header */}
@@ -220,7 +211,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <Headphones className="w-[18px] h-[18px]" />
             </div>
             <span className="text-[15px] font-bold text-app-text tracking-tight">
-              Library
+              {t("sidebar.library")}
             </span>
           </div>
 
@@ -244,10 +235,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   activeTab === "all_sounds" ? "text-app-accent" : "text-app-subtle"
                 }`}
               />
-              <span className="flex-1 text-left truncate">All Sounds</span>
+              <span className="flex-1 text-left truncate">
+                {t("sidebar.allSounds")}
+              </span>
               <span
                 className={`text-xs font-mono tabular-nums ${
-                  activeTab === "all_sounds" ? "text-app-text font-semibold" : "text-app-subtle"
+                  activeTab === "all_sounds"
+                    ? "text-app-text font-semibold"
+                    : "text-app-subtle"
                 }`}
               >
                 {sounds.length}
@@ -269,13 +264,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
               <Star
                 className={`w-4 h-4 shrink-0 ${
-                  activeTab === "favorites" ? "text-app-accent fill-current" : "text-app-subtle"
+                  activeTab === "favorites"
+                    ? "text-app-accent fill-current"
+                    : "text-app-subtle"
                 }`}
               />
-              <span className="flex-1 text-left truncate">Favorites</span>
+              <span className="flex-1 text-left truncate">
+                {t("sidebar.favorites")}
+              </span>
               <span
                 className={`text-xs font-mono tabular-nums ${
-                  activeTab === "favorites" ? "text-app-text font-semibold" : "text-app-subtle"
+                  activeTab === "favorites"
+                    ? "text-app-text font-semibold"
+                    : "text-app-subtle"
                 }`}
               >
                 {favoritesCount}
@@ -288,12 +289,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="px-1 flex items-center justify-between mb-2.5 shrink-0">
               <div className="flex items-center gap-2 text-[10px] font-bold tracking-[0.14em] text-app-muted uppercase">
                 <Folder className="w-3.5 h-3.5 text-app-subtle" />
-                <span>COLLECTIONS</span>
+                <span>{t("sidebar.collections")}</span>
               </div>
               <button
                 type="button"
-                title="Create collection"
-                aria-label="Create collection"
+                title={t("sidebar.createCollection")}
+                aria-label={t("sidebar.createCollection")}
                 onClick={() => setCreating((v) => !v)}
                 className="w-6 h-6 rounded-md bg-app-card hover:bg-app-hover border border-app-border hover:border-app-accent/50 flex items-center justify-center text-app-muted hover:text-app-accent transition-colors"
               >
@@ -307,9 +308,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className="mb-2.5 flex items-center gap-1 p-1 rounded-lg bg-app-inset border border-app-accent/50 shrink-0"
               >
                 <input
-                  aria-label="Collection name"
+                  aria-label={t("sidebar.createCollection")}
                   autoFocus
-                  placeholder="Collection name..."
+                  placeholder={t("sidebar.collectionNamePlaceholder")}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   maxLength={80}
@@ -318,7 +319,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="submit"
                   disabled={saving || !name.trim()}
-                  aria-label="Save collection"
+                  aria-label={t("sidebar.saveCollection")}
                   className="p-1 rounded text-app-accent hover:bg-app-accent/15"
                 >
                   <Check className="w-3.5 h-3.5" />
@@ -329,7 +330,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     setCreating(false);
                     setName("");
                   }}
-                  aria-label="Cancel"
+                  aria-label={t("sidebar.cancel")}
                   className="p-1 rounded text-app-muted hover:text-app-text hover:bg-app-hover"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -344,15 +345,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="text"
                 value={collectionSearch}
                 onChange={(e) => setCollectionSearch(e.target.value)}
-                placeholder="Find collection..."
-                aria-label="Find collection"
+                placeholder={t("sidebar.findCollection")}
+                aria-label={t("sidebar.findCollection")}
                 className="w-full h-9 pl-8 pr-7 rounded-lg bg-app-inset border border-app-border focus:border-app-accent/50 text-xs text-app-text placeholder:text-app-subtle focus:outline-none transition-colors"
               />
               {collectionSearch && (
                 <button
                   type="button"
                   onClick={() => setCollectionSearch("")}
-                  aria-label="Clear collection search"
+                  aria-label={t("sidebar.clearCollectionSearch")}
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-app-subtle hover:text-app-text"
                 >
                   <X className="w-3 h-3" />
@@ -364,17 +365,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="flex-1 overflow-y-auto min-h-0 pb-4">
               {collections.length === 0 ? (
                 <div className="pt-10 px-3 flex flex-col items-center text-center">
-                  <Music className="w-7 h-7 text-app-subtle/60 mb-2.5" strokeWidth={1.6} />
+                  <Music
+                    className="w-7 h-7 text-app-subtle/60 mb-2.5"
+                    strokeWidth={1.6}
+                  />
                   <p className="text-xs font-semibold text-app-muted">
-                    No collections yet
+                    {t("sidebar.noCollectionsTitle")}
                   </p>
                   <p className="text-[11px] text-app-subtle mt-1 leading-relaxed">
-                    Create one to organize your sounds
+                    {t("sidebar.noCollectionsDesc")}
                   </p>
                 </div>
               ) : filteredCollections.length === 0 ? (
                 <div className="pt-8 px-3 text-center text-xs text-app-subtle">
-                  No matching collections
+                  {t("sidebar.noMatchingCollections")}
                 </div>
               ) : (
                 <div className="space-y-1">
@@ -401,7 +405,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             isColActive ? "text-app-accent" : "text-app-subtle"
                           }`}
                         />
-                        <span className="flex-1 text-left truncate">{col.name}</span>
+                        <span className="flex-1 text-left truncate">
+                          {col.name}
+                        </span>
                         <span className="text-[11px] font-mono tabular-nums text-app-subtle">
                           {col.sound_ids.length}
                         </span>

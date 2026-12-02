@@ -27,6 +27,7 @@ interface SoundpadUIState {
   activeVoices: Record<string, PlaybackVoiceStatus>;
   activeOutputDevice: string;
   appCaptureStatus: AppCaptureStatus;
+  language: string;
   notifications: ToastNotification[];
 
   setActiveTab: (tab: NavigationTab, collectionId?: string | null) => void;
@@ -42,6 +43,7 @@ interface SoundpadUIState {
     outputDevice: string
   ) => void;
   setAppCaptureStatus: (status: AppCaptureStatus) => void;
+  setLanguage: (lang: string) => void;
   pushNotification: (
     n: Omit<ToastNotification, "id">
   ) => void;
@@ -68,6 +70,7 @@ export const useSoundpadStore = create<SoundpadUIState>((set) => ({
     peak_level: 0,
     error: null,
   },
+  language: "pt-BR",
   notifications: [],
 
   setActiveTab: (tab, collectionId = null) =>
@@ -104,6 +107,8 @@ export const useSoundpadStore = create<SoundpadUIState>((set) => ({
   },
 
   setAppCaptureStatus: (appCaptureStatus) => set({ appCaptureStatus }),
+
+  setLanguage: (language) => set({ language }),
 
   pushNotification: (n) => {
     const id = crypto.randomUUID();

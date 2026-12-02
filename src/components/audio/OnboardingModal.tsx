@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { FolderOpen, FolderPlus, Radio, Sparkles, CheckCircle2, Disc3 } from "lucide-react";
+import { useI18n } from "@/i18n";
 import {
   apiSeedStarterAudioPack,
   apiSelectOrChangeLibraryFolder,
@@ -16,6 +17,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
   open,
   onCompleted,
 }) => {
+  const { t } = useI18n();
   const [folderPath, setFolderPath] = useState("C:\\Users\\Public\\Music\\VortexSoundpad");
   const [includeStarterPack, setIncludeStarterPack] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -32,7 +34,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
         const selected = await openDialog({
           directory: true,
           multiple: false,
-          title: "Selecionar Pasta Padrão de Áudios do Soundpad",
+          title: t("settings.pickLibraryTitle"),
         });
         if (typeof selected === "string" && selected.trim()) {
           setFolderPath(selected);
@@ -46,7 +48,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
   const handleConfirmSetup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!folderPath.trim()) {
-      setErrorMsg("Informe ou selecione um caminho de pasta válido.");
+      setErrorMsg(t("onboarding.invalidFolder"));
       return;
     }
 
@@ -59,8 +61,8 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
       }
       pushNotification({
         type: "success",
-        title: "Biblioteca configurada",
-        message: `Pasta padrão definida em ${folderPath.trim()}`,
+        title: t("onboarding.configured"),
+        message: t("onboarding.configuredMsg", { folder: folderPath.trim() }),
       });
       onCompleted();
     } catch (err) {
@@ -81,31 +83,30 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
             </div>
             <div>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-app-accent/15 text-app-accent border border-app-accent/30">
-                <Sparkles className="w-3 h-3" /> Configuração Inicial
+                <Sparkles className="w-3 h-3" /> {t("onboarding.badge")}
               </span>
               <h2 className="mt-1 text-xl font-bold text-app-text tracking-tight">
-                Bem-vindo ao Vortex Soundpad
+                {t("onboarding.title")}
               </h2>
             </div>
           </div>
           <p className="mt-3 text-sm text-app-muted leading-relaxed">
-            Selecione ou crie uma pasta padrão no seu computador onde seus arquivos de áudio
+            {t("onboarding.desc")}{" "}
             (<code className="text-app-text font-mono text-xs">.mp3, .wav, .flac, .ogg, .m4a</code>)
-            serão armazenados e sincronizados automaticamente.
           </p>
         </div>
 
         <form onSubmit={handleConfirmSetup} className="p-8 space-y-5">
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-app-muted mb-2">
-              Pasta Padrão da Biblioteca
+              {t("onboarding.folderLabel")}
             </label>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={folderPath}
                 onChange={(e) => setFolderPath(e.target.value)}
-                placeholder="Ex: C:\Users\SeuNome\Music\Soundpad"
+                placeholder="Ex: C:\Users\Name\Music\Soundpad"
                 className="flex-1 px-4 py-2.5 rounded-xl bg-app-bg border border-app-border text-sm text-app-text font-mono focus:outline-none focus:border-app-accent transition-colors"
               />
               {isTauriRuntime() && (
@@ -115,13 +116,13 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                   className="px-4 py-2.5 rounded-xl bg-app-surface hover:bg-app-hover border border-app-border text-xs font-semibold text-app-text flex items-center gap-2 transition-colors"
                 >
                   <FolderOpen className="w-4 h-4 text-app-accent" />
-                  Procurar...
+                  {t("onboarding.browse")}
                 </button>
               )}
             </div>
             <p className="mt-2 text-xs text-app-muted flex items-center gap-1.5">
               <FolderPlus className="w-3.5 h-3.5 text-app-accent shrink-0" />
-              Se a pasta ainda não existir, ela será criada automaticamente.
+              {t("onboarding.autoCreate")}
             </p>
           </div>
 
@@ -136,10 +137,10 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
               <div className="text-xs">
                 <div className="font-semibold text-app-text flex items-center gap-1.5">
                   <Disc3 className="w-3.5 h-3.5 text-app-accent" />
-                  Gerar pacote inicial de áudios WAV PCM reais para avaliação imediata
+                  {t("onboarding.samplePackTitle")}
                 </div>
                 <p className="text-app-muted mt-0.5">
-                  Cria amostras reais decodificadas em 48 kHz para testar reprodução simultânea, WSOLA Speed (0.5x–2.0x) e corte no Editor de Waveform.
+                  {t("onboarding.samplePackDesc")}
                 </p>
               </div>
             </label>
@@ -153,7 +154,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
 
           <div className="pt-2 flex items-center justify-between gap-4">
             <div className="text-[11px] text-app-muted">
-              Você poderá alterar ou migrar esta pasta a qualquer momento nas Configurações.
+              {t("onboarding.footerHint")}
             </div>
             <button
               type="submit"
@@ -161,7 +162,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
               className="px-6 py-2.5 rounded-xl bg-app-accent hover:brightness-110 disabled:opacity-50 text-black font-bold text-xs flex items-center gap-2 shadow-lime transition-all shrink-0"
             >
               <CheckCircle2 className="w-4 h-4" />
-              {isSubmitting ? "Sincronizando..." : "Iniciar Biblioteca"}
+              {isSubmitting ? t("onboarding.syncing") : t("onboarding.start")}
             </button>
           </div>
         </form>

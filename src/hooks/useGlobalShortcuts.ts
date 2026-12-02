@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useI18n } from "@/i18n";
 import {
   apiGetPlaybackSnapshot,
   apiPlaySound,
@@ -13,6 +14,7 @@ export function useEngineSyncAndShortcuts(
   settings: AppSettings | undefined,
   sounds: SoundRecord[]
 ) {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const setEngineSnapshot = useSoundpadStore((s) => s.setEngineSnapshot);
   const pushNotification = useSoundpadStore((s) => s.pushNotification);
@@ -115,8 +117,8 @@ export function useEngineSyncAndShortcuts(
         queryClient.invalidateQueries({ queryKey: ["sounds"] });
         pushNotification({
           type: "info",
-          title: "Reprodução interrompida",
-          message: `Todos os áudios foram parados (${stopAllCombo}).`,
+          title: t("toast.stopAllTitle"),
+          message: t("toast.stopAllMsg", { hotkey: stopAllCombo }),
         });
         return;
       }

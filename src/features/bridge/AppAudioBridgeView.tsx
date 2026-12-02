@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   X,
 } from "lucide-react";
+import { useI18n } from "@/i18n";
 import {
   apiGetAppAudioCaptureStatus,
   apiGetVbCableStatus,
@@ -85,6 +86,7 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
   isVbCableActive,
   onUpdateSettings,
 }) => {
+  const { t } = useI18n();
   const { appCaptureStatus, setAppCaptureStatus, pushNotification } =
     useSoundpadStore();
 
@@ -107,14 +109,14 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
     } catch (err) {
       pushNotification({
         type: "error",
-        title: "Erro ao listar programas abertos",
+        title: t("bridge.listError"),
         message: err instanceof Error ? err.message : String(err),
       });
     } finally {
       setLoadingApps(false);
       setHasLoadedOnce(true);
     }
-  }, [pushNotification]);
+  }, [pushNotification, t]);
 
   useEffect(() => {
     loadRunningApps();
@@ -171,8 +173,8 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
         setAppCaptureStatus(stopped);
         pushNotification({
           type: "info",
-          title: "Transmissão encerrada",
-          message: `"${app.name}" parou de sair no microfone.`,
+          title: t("bridge.stoppedTitle"),
+          message: t("bridge.stoppedMsg", { app: app.name }),
         });
       } else {
         // Auto-activate VB-CABLE if detected and not currently selected as primary output
@@ -191,15 +193,14 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
         setAppCaptureStatus(started);
         pushNotification({
           type: "success",
-          title: `${app.name} conectado ao microfone`,
-          message:
-            "O áudio deste programa agora está saindo no CABLE Output. Sair desta aba desativa automaticamente.",
+          title: t("bridge.startedTitle", { app: app.name }),
+          message: t("bridge.startedMsg"),
         });
       }
     } catch (err) {
       pushNotification({
         type: "error",
-        title: "Falha ao capturar áudio do aplicativo",
+        title: t("bridge.captureError"),
         message: err instanceof Error ? err.message : String(err),
       });
     } finally {
@@ -213,7 +214,7 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
       setAppCaptureStatus(stopped);
       pushNotification({
         type: "info",
-        title: "Transmissão desativada",
+        title: t("toast.appBridgeStopped"),
       });
     } catch {
       // ignore
@@ -278,21 +279,21 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
             <div>
               <div className="flex items-center gap-2.5">
                 <h1 className="text-[16px] font-black tracking-[0.06em] text-app-text uppercase">
-                  APP → MICROFONE
+                  {t("bridge.title")}
                 </h1>
                 {appCaptureStatus.active ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-500/15 border border-red-500/50 text-[10px] font-bold uppercase tracking-wider text-red-400">
                     <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-                    AO VIVO: {appCaptureStatus.app_name}
+                    {t("bridge.liveBadge", { app: appCaptureStatus.app_name || "" })}
                   </span>
                 ) : (
                   <span className="px-2.5 py-0.5 rounded-full bg-app-card border border-app-border text-[10px] font-semibold text-app-subtle uppercase tracking-wider">
-                    Desativado
+                    {t("bridge.inactiveBadge")}
                   </span>
                 )}
               </div>
               <p className="text-xs text-app-muted mt-0.5">
-                Escolha um programa aberto (ex.: navegador, Spotify) para enviar o áudio dele direto para o microfone.
+                {t("bridge.subtitle")}
               </p>
             </div>
           </div>
@@ -308,7 +309,7 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
                 loadingApps ? "animate-spin" : ""
               }`}
             />
-            <span>Atualizar lista</span>
+            <span>{t("bridge.refresh")}</span>
           </button>
         </div>
 
@@ -322,14 +323,12 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
                   : "bg-app-amber"
               }`}
             />
-            <span>Saída ativa: {outputDeviceName}</span>
+            <span>{t("bridge.activeOutput", { device: outputDeviceName })}</span>
           </div>
 
           <div className="inline-flex items-center gap-1.5 text-app-muted bg-app-card border border-app-border px-2.5 py-1 rounded-lg">
             <ShieldAlert className="w-3.5 h-3.5 text-app-accent shrink-0" />
-            <span>
-              Modo seguro: ao sair desta aba, a transmissão é desativada na hora.
-            </span>
+            <span>{t("bridge.safetyNotice")}</span>
           </div>
         </div>
       </header>
@@ -343,10 +342,10 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
               <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
               <div className="text-xs">
                 <div className="font-bold text-amber-200">
-                  VB-CABLE (CABLE Input) não está selecionado como saída principal
+                  {t("bridge.vbWarningTitle")}
                 </div>
                 <p className="text-amber-200/80 mt-0.5 leading-relaxed">
-                  Para que o áudio do aplicativo saia no microfone virtual (CABLE Output) sem causar eco nos seus fones, ative o VB-CABLE.
+                  {t("bridge.vbWarningDesc")}
                 </p>
               </div>
             </div>
@@ -361,7 +360,7 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
                 }
                 className="h-9 px-4 rounded-xl bg-app-accent-bright text-[#090c05] font-extrabold text-xs shadow-lime shrink-0"
               >
-                Ativar VB-CABLE Agora
+                {t("bridge.activateVbNow")}
               </button>
             )}
           </div>
@@ -378,7 +377,7 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
                 </div>
                 <div>
                   <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-red-400">
-                    Transmitindo para o Microfone (CABLE Output)
+                    {t("bridge.liveBannerLabel")}
                   </div>
                   <div className="text-sm font-bold text-app-text">
                     {appCaptureStatus.app_name}
@@ -392,7 +391,7 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
                 className="h-9 px-4 rounded-xl bg-red-500 hover:bg-red-400 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-red-500/20"
               >
                 <Square className="w-3 h-3 fill-current" />
-                <span>Desativar Agora</span>
+                <span>{t("bridge.stopNow")}</span>
               </button>
             </div>
 
@@ -401,10 +400,12 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-app-muted font-medium">
-                    Sinal de Áudio Capturado
+                    {t("bridge.capturedSignal")}
                   </span>
                   <span className="font-mono text-app-accent tabular-nums">
-                    {peakPercent > 2 ? "Sinal ativo" : "Silêncio"}
+                    {peakPercent > 2
+                      ? t("bridge.signalActive")
+                      : t("bridge.signalSilent")}
                   </span>
                 </div>
                 <div className="h-2.5 w-full rounded-full bg-app-inset border border-app-border overflow-hidden p-0.5">
@@ -419,7 +420,7 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-app-muted font-medium inline-flex items-center gap-1.5">
                     <Volume2 className="w-3.5 h-3.5 text-app-accent" />
-                    Volume do App no Microfone
+                    {t("bridge.appVolume")}
                   </span>
                   <span className="font-mono font-semibold text-app-text tabular-nums">
                     {volPercent}%
@@ -436,7 +437,7 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
                     onChange={(e) => handleVolumeChange(Number(e.target.value))}
                     style={{ "--slider-pct": volTrackPct } as React.CSSProperties}
                     className="soundpad-slider relative z-10 w-full"
-                    aria-label="Volume do aplicativo no microfone"
+                    aria-label={t("bridge.appVolume")}
                   />
                 </div>
               </div>
@@ -452,7 +453,7 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filtrar programa aberto (ex.: Chrome, Spotify)..."
+              placeholder={t("bridge.searchPlaceholder")}
               className="w-full h-9 pl-9 pr-8 rounded-xl bg-app-inset border border-app-border focus:border-app-accent/60 text-xs text-app-text placeholder:text-app-subtle focus:outline-none transition-colors"
             />
             {search && (
@@ -468,11 +469,11 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
 
           <span className="text-xs text-app-subtle font-mono tabular-nums">
             {!hasLoadedOnce
-              ? "Detectando programas abertos..."
+              ? t("bridge.detecting")
               : `${filteredApps.length} ${
                   filteredApps.length === 1
-                    ? "programa encontrado"
-                    : "programas encontrados"
+                    ? t("bridge.appSingular")
+                    : t("bridge.appPlural")
                 }`}
           </span>
         </div>
@@ -501,10 +502,10 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
           <div className="p-10 rounded-2xl bg-app-card border border-app-border text-center flex flex-col items-center">
             <AppWindow className="w-9 h-9 text-app-subtle mb-3" />
             <p className="text-sm font-bold text-app-text">
-              Nenhum programa aberto encontrado
+              {t("bridge.emptyTitle")}
             </p>
             <p className="text-xs text-app-muted mt-1">
-              Abra o navegador ou aplicativo desejado e clique em "Atualizar lista".
+              {t("bridge.emptyDesc")}
             </p>
           </div>
         ) : (
@@ -547,7 +548,7 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
                         </h3>
                         {app.has_active_audio && !isLive && (
                           <span className="px-1.5 py-[1px] rounded-md bg-app-accent/15 text-app-accent text-[9px] font-bold uppercase tracking-wider shrink-0">
-                            Áudio ativo
+                            {t("bridge.activeAudioTag")}
                           </span>
                         )}
                       </div>
@@ -576,13 +577,15 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
                     {isLive ? (
                       <>
                         <Square className="w-3 h-3 fill-current" />
-                        <span>Parar Transmissão (Ao Vivo)</span>
+                        <span>{t("bridge.stopLiveBtn")}</span>
                       </>
                     ) : (
                       <>
                         <Radio className="w-3.5 h-3.5" />
                         <span>
-                          {isBusy ? "Conectando..." : "Enviar Áudio p/ Microfone"}
+                          {isBusy
+                            ? t("bridge.connectingBtn")
+                            : t("bridge.sendToMicBtn")}
                         </span>
                       </>
                     )}

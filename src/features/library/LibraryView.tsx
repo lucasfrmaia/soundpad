@@ -24,6 +24,7 @@ import {
 import { SoundCard } from "@/components/audio/SoundCard";
 import { LibraryHeader } from "@/components/layout/LibraryHeader";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useI18n } from "@/i18n";
 import { useSoundpadStore } from "@/stores/useSoundpadStore";
 import { CollectionRecord, SoundRecord } from "@/types/soundpad";
 import { normalizeSearchText } from "@/utils/format";
@@ -71,6 +72,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   onAddSoundFiles,
   onSeedSamplePack,
 }) => {
+  const { t, locale } = useI18n();
   const {
     activeTab,
     selectedCollectionId,
@@ -105,14 +107,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     if (activeTab === "favorites") {
       return sounds.filter((s) => s.is_favorite);
     }
-    if (activeTab === "recent") {
-      return [...sounds]
-        .sort(
-          (a, b) =>
-            new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-        )
-        .slice(0, 20);
-    }
     if (activeTab === "collection" && activeCollection) {
       const idSet = new Set(activeCollection.sound_ids);
       return sounds.filter((s) => idSet.has(s.id));
@@ -133,11 +127,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     switch (sortMode) {
       case "name_asc":
         return copy.sort((a, b) =>
-          a.title.localeCompare(b.title, "pt-BR", { sensitivity: "base" })
+          a.title.localeCompare(b.title, locale, { sensitivity: "base" })
         );
       case "name_desc":
         return copy.sort((a, b) =>
-          b.title.localeCompare(a.title, "pt-BR", { sensitivity: "base" })
+          b.title.localeCompare(a.title, locale, { sensitivity: "base" })
         );
       case "newest":
         return copy.sort(
@@ -159,15 +153,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       default:
         return copy.sort((a, b) => a.custom_order - b.custom_order);
     }
-  }, [searchedSounds, sortMode]);
+  }, [searchedSounds, sortMode, locale]);
 
   const headerTitle = useMemo(() => {
-    if (activeTab === "favorites") return "Favorites";
-    if (activeTab === "recent") return "Recent";
+    if (activeTab === "favorites") return t("sidebar.favorites");
     if (activeTab === "collection" && activeCollection)
       return activeCollection.name;
-    return "Sound Board";
-  }, [activeTab, activeCollection]);
+    return `${t("header.soundWord")} ${t("header.boardWord")}`;
+  }, [activeTab, activeCollection, t]);
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
@@ -201,29 +194,29 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <div className="p-8 rounded-2xl bg-app-card border border-app-border w-full flex flex-col items-center">
                 <SearchX className="w-8 h-8 text-app-accent mb-3" />
                 <h3 className="text-sm font-bold text-app-text">
-                  No sounds found for "{searchQuery}"
+                  {t("library.noSearchResults", { query: searchQuery })}
                 </h3>
                 <button
                   onClick={() => setSearchQuery("")}
                   className="mt-4 h-9 px-4 rounded-xl bg-app-hover hover:bg-app-border-strong border border-app-border text-xs font-bold text-app-text"
                 >
-                  Clear Filter
+                  {t("library.clearFilter")}
                 </button>
               </div>
             ) : activeTab === "favorites" ? (
               <div className="p-8 rounded-2xl bg-app-card border border-app-border w-full flex flex-col items-center">
                 <Star className="w-8 h-8 text-app-accent mb-3" />
                 <h3 className="text-sm font-bold text-app-text">
-                  No favorite sounds yet
+                  {t("library.noFavoritesTitle")}
                 </h3>
                 <p className="mt-1 text-xs text-app-muted">
-                  Mark any sound as a favorite from its menu to pin it here.
+                  {t("library.noFavoritesDesc")}
                 </p>
                 <button
                   onClick={() => setActiveTab("all_sounds")}
                   className="mt-4 h-9 px-4 rounded-xl bg-app-hover border border-app-border text-xs font-bold text-app-text"
                 >
-                  Back to All Sounds
+                  {t("library.backToAll")}
                 </button>
               </div>
             ) : (
@@ -232,10 +225,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   <Disc3 className="w-6 h-6" />
                 </div>
                 <h3 className="text-base font-extrabold text-app-text">
-                  Your soundboard is empty
+                  {t("library.emptyTitle")}
                 </h3>
                 <p className="mt-1 text-xs text-app-muted">
-                  Add audio files or import from YouTube/Instagram to get started.
+                  {t("library.emptyDesc")}
                 </p>
                 <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
                   <button
@@ -243,21 +236,21 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     className="h-9 px-4 rounded-xl bg-app-accent-bright hover:brightness-105 text-[#090c05] font-extrabold text-xs flex items-center gap-1.5 shadow-lime"
                   >
                     <Plus className="w-4 h-4 stroke-[2.5]" />
-                    ADD SOUND
+                    {t("header.addSound")}
                   </button>
                   <button
                     onClick={() => setActiveTab("downloader")}
                     className="h-9 px-4 rounded-xl bg-app-inset hover:bg-app-hover border border-app-border text-xs font-bold text-app-text flex items-center gap-1.5"
                   >
                     <Download className="w-3.5 h-3.5 text-app-accent" />
-                    Import URL
+                    {t("library.importUrl")}
                   </button>
                   <button
                     onClick={onSeedSamplePack}
                     className="h-9 px-4 rounded-xl bg-app-inset hover:bg-app-hover border border-app-border text-xs font-bold text-app-text flex items-center gap-1.5"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-app-accent" />
-                    Load Sample Pack
+                    {t("library.loadSamplePack")}
                   </button>
                 </div>
               </div>
@@ -311,14 +304,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
       <ConfirmDialog
         open={Boolean(soundPendingDelete)}
-        title="Mover arquivo para a Lixeira?"
+        title={t("library.deleteTitle")}
         description={
           soundPendingDelete
-            ? `Tem certeza que deseja excluir "${soundPendingDelete.title}" do disco? Para apenas tirá-lo do Soundpad sem apagar o arquivo do computador, clique em "Apenas Remover da Biblioteca".`
+            ? t("library.deleteDesc", { title: soundPendingDelete.title })
             : ""
         }
-        confirmLabel="Mover para a Lixeira"
-        secondaryActionLabel="Apenas Remover da Biblioteca"
+        confirmLabel={t("library.deleteConfirm")}
+        secondaryActionLabel={t("library.deleteSecondary")}
         variant="danger"
         onConfirm={() => {
           if (soundPendingDelete) {

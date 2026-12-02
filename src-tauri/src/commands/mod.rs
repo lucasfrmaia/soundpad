@@ -387,18 +387,24 @@ fn apply_post_playback_reset_policies(
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-pub fn get_audio_devices() -> AppResult<Vec<AudioDeviceInfo>> {
-    enumerate_output_devices()
+pub async fn get_audio_devices() -> AppResult<Vec<AudioDeviceInfo>> {
+    tauri::async_runtime::spawn_blocking(enumerate_output_devices)
+        .await
+        .map_err(|e| AppError::AudioDevice(format!("Falha ao enumerar saídas de áudio: {e}")))?
 }
 
 #[tauri::command]
-pub fn get_input_audio_devices() -> AppResult<Vec<AudioDeviceInfo>> {
-    enumerate_input_devices()
+pub async fn get_input_audio_devices() -> AppResult<Vec<AudioDeviceInfo>> {
+    tauri::async_runtime::spawn_blocking(enumerate_input_devices)
+        .await
+        .map_err(|e| AppError::AudioDevice(format!("Falha ao enumerar microfones: {e}")))?
 }
 
 #[tauri::command]
-pub fn get_vb_cable_status() -> AppResult<VbCableStatus> {
-    inspect_vb_cable_status()
+pub async fn get_vb_cable_status() -> AppResult<VbCableStatus> {
+    tauri::async_runtime::spawn_blocking(inspect_vb_cable_status)
+        .await
+        .map_err(|e| AppError::AudioDevice(format!("Falha ao inspecionar VB-CABLE: {e}")))?
 }
 
 // ---------------------------------------------------------------------------

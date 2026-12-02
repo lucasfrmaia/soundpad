@@ -17,6 +17,7 @@ import {
   Link2,
   FolderOpen,
 } from "lucide-react";
+import { useI18n } from "@/i18n";
 import {
   apiCancelMediaDownload,
   apiCheckExternalTools,
@@ -46,6 +47,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
   onSoundImported,
   onPlaySound,
 }) => {
+  const { t } = useI18n();
   const [selectedPlatform, setSelectedPlatform] = useState<"youtube" | "instagram">(
     "youtube"
   );
@@ -88,8 +90,8 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
               onSoundImported(item.imported_sound || undefined);
               pushNotification({
                 type: "success",
-                title: "Importação concluída",
-                message: `"${item.title}" já está disponível no Soundpad.`,
+                title: t("downloader.completedTitle"),
+                message: t("downloader.completedMsg", { title: item.title }),
               });
             }
           }
@@ -121,7 +123,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
 
   const handleProbeMetadata = async () => {
     if (!urlInput.trim()) {
-      setErrorMessage("Insira uma URL pública do YouTube ou Instagram.");
+      setErrorMessage(t("downloader.urlRequiredProbe"));
       return;
     }
     setIsProbing(true);
@@ -148,7 +150,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
       const selected = await openDialog({
         directory: true,
         multiple: false,
-        title: "Escolher Pasta de Destino dos Áudios Baixados",
+        title: t("downloader.pickFolderTitle"),
       });
       if (typeof selected === "string" && selected.trim()) {
         setDownloadFolder(selected.trim());
@@ -166,8 +168,8 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
       setToolsStatus(nextTools);
       pushNotification({
         type: "success",
-        title: "yt-dlp instalado automaticamente!",
-        message: "Você já pode baixar áudios do YouTube e Instagram.",
+        title: t("downloader.ytDlpInstalledTitle"),
+        message: t("downloader.ytDlpInstalledMsg"),
       });
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
@@ -179,7 +181,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
   const handleStartImport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!urlInput.trim()) {
-      setErrorMessage("Cole uma URL válida antes de importar.");
+      setErrorMessage(t("downloader.urlRequiredDownload"));
       return;
     }
 
@@ -222,7 +224,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
           }`}
         >
           <Youtube className={`w-3.5 h-3.5 ${isYoutube ? "text-red-500" : ""}`} />
-          <span>YouTube / Shorts</span>
+          <span>{t("downloader.youtubeTab")}</span>
         </button>
 
         <button
@@ -235,7 +237,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
           }`}
         >
           <Instagram className={`w-3.5 h-3.5 ${!isYoutube ? "text-pink-500" : ""}`} />
-          <span>Instagram Reels</span>
+          <span>{t("downloader.instagramTab")}</span>
         </button>
       </div>
 
@@ -257,10 +259,12 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
           </div>
 
           <h1 className="text-xl font-extrabold text-app-text tracking-tight">
-            {isYoutube ? "Extrator de Áudio do YouTube" : "Extrator de Áudio de Reels"}
+            {isYoutube
+              ? t("downloader.youtubeTitle")
+              : t("downloader.instagramTitle")}
           </h1>
           <p className="mt-1 text-xs text-app-muted">
-            Converte automaticamente via yt-dlp + FFmpeg e adiciona o som à sua biblioteca
+            {t("downloader.subtitle")}
           </p>
 
           <form onSubmit={handleStartImport} className="mt-6 space-y-3">
@@ -285,7 +289,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
                   type="button"
                   onClick={handleProbeMetadata}
                   disabled={isProbing || !urlInput.trim()}
-                  title="Inspecionar título e duração da URL"
+                  title={t("downloader.analyzeTooltip")}
                   className="h-9 px-3 rounded-lg bg-app-surface hover:bg-app-hover disabled:opacity-35 border border-app-border text-xs font-semibold text-app-text flex items-center gap-1.5 transition-colors"
                 >
                   {isProbing ? (
@@ -293,7 +297,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
                   ) : (
                     <Search className="w-3.5 h-3.5 text-app-muted" />
                   )}
-                  <span>Analisar</span>
+                  <span>{t("downloader.analyze")}</span>
                 </button>
 
                 <button
@@ -301,7 +305,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
                   className="h-9 px-5 rounded-lg bg-app-accent hover:brightness-110 text-black font-bold text-xs flex items-center justify-center gap-1.5 shadow-lime transition-all"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Converter</span>
+                  <span>{t("downloader.convert")}</span>
                 </button>
               </div>
             </div>
@@ -309,7 +313,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
             {/* Codec Selector */}
             <div className="flex items-center justify-center gap-2 pt-1">
               <span className="text-[11px] text-app-subtle font-medium">
-                Formato de Saída:
+                {t("downloader.outputFormat")}
               </span>
               <div className="inline-flex p-0.5 rounded-lg bg-app-bg border border-app-border">
                 {(["mp3", "wav", "flac"] as const).map((fmt) => {
@@ -342,13 +346,19 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
                 <FolderOpen className="w-3.5 h-3.5 text-app-accent shrink-0" />
                 <div className="min-w-0 flex-1">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-app-subtle block leading-none">
-                    Salvar áudio na pasta
+                    {t("downloader.saveFolderLabel")}
                   </span>
                   <span
-                    title={downloadFolder || libraryPath || "Pasta padrão da biblioteca"}
+                    title={
+                      downloadFolder ||
+                      libraryPath ||
+                      t("downloader.selectFolderPlaceholder")
+                    }
                     className="text-[11px] font-mono text-app-text truncate block mt-0.5"
                   >
-                    {downloadFolder || libraryPath || "Selecione uma pasta..."}
+                    {downloadFolder ||
+                      libraryPath ||
+                      t("downloader.selectFolderPlaceholder")}
                   </span>
                 </div>
               </div>
@@ -358,7 +368,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
                   onClick={handlePickDownloadFolder}
                   className="h-7 px-2.5 rounded-lg bg-app-card hover:bg-app-hover border border-app-border text-[11px] font-semibold text-app-text shrink-0 transition-colors"
                 >
-                  Alterar pasta...
+                  {t("downloader.changeFolder")}
                 </button>
               )}
             </div>
@@ -369,7 +379,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
             <div className="mt-5 p-4 rounded-xl bg-app-card border border-app-accent/40 text-left space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-app-accent flex items-center gap-1">
-                  <Sparkles className="w-3 h-3" /> Mídia Pronta para Extração
+                  <Sparkles className="w-3 h-3" /> {t("downloader.previewReady")}
                 </span>
                 <span className="text-[11px] font-mono text-app-muted">
                   {formatDuration(preview.duration_seconds * 1000)}
@@ -380,7 +390,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
               </div>
               <div>
                 <label className="block text-[10px] font-semibold uppercase tracking-wider text-app-subtle mb-1">
-                  Nome do Som na Biblioteca
+                  {t("downloader.customNameLabel")}
                 </label>
                 <input
                   type="text"
@@ -403,12 +413,12 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
             (!toolsStatus.yt_dlp_available || !toolsStatus.ffmpeg_available) && (
               <div className="mt-4 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-3 text-left text-[11px] text-amber-200">
                 <div>
-                  <span className="font-bold">Dependência pendente: </span>
+                  <span className="font-bold">{t("downloader.missingDep")} </span>
                   {!toolsStatus.yt_dlp_available && "yt-dlp "}
                   {!toolsStatus.ffmpeg_available && "FFmpeg "}
                   {!toolsStatus.yt_dlp_available && (
                     <span className="text-amber-200/80">
-                      (no instalador já vem incluído automaticamente, ou clique ao lado para instalar agora).
+                      {t("downloader.missingDepHint")}
                     </span>
                   )}
                 </div>
@@ -425,7 +435,9 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
                       <Download className="w-3.5 h-3.5" />
                     )}
                     <span>
-                      {isInstallingYtDlp ? "Instalando..." : "Instalar yt-dlp agora"}
+                      {isInstallingYtDlp
+                        ? t("downloader.installingYtDlp")
+                        : t("downloader.installYtDlpBtn")}
                     </span>
                   </button>
                 )}
@@ -437,7 +449,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
         {tasks.length > 0 && (
           <div className="mt-6 space-y-2">
             <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-app-subtle px-1">
-              Histórico da Sessão ({tasks.length})
+              {t("downloader.sessionHistory", { count: tasks.length })}
             </div>
 
             {tasks.map((task) => {
@@ -472,7 +484,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
                           className="h-7 px-2.5 rounded-md bg-red-500/15 hover:bg-red-500/25 text-red-400 text-[11px] font-semibold flex items-center gap-1"
                         >
                           <Square className="w-2.5 h-2.5 fill-current" />
-                          Cancelar
+                          {t("downloader.cancel")}
                         </button>
                       )}
 
@@ -483,7 +495,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
                             className="h-7 px-2.5 rounded-md bg-app-accent text-black text-[11px] font-bold flex items-center gap-1"
                           >
                             <Play className="w-3 h-3 fill-current" />
-                            Tocar
+                            {t("downloader.play")}
                           </button>
                           <button
                             onClick={() =>
@@ -492,7 +504,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
                             className="h-7 px-2.5 rounded-md bg-app-surface hover:bg-app-hover border border-app-border text-[11px] font-semibold text-app-text flex items-center gap-1"
                           >
                             <AudioWaveform className="w-3 h-3 text-app-accent" />
-                            Cortar
+                            {t("downloader.trim")}
                           </button>
                         </>
                       )}

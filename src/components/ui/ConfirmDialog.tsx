@@ -1,5 +1,6 @@
 import React from "react";
 import { AlertTriangle, X } from "lucide-react";
+import { useI18n } from "@/i18n";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -19,14 +20,16 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   title,
   description,
   confirmLabel,
-  cancelLabel = "Cancelar",
+  cancelLabel,
   variant = "danger",
   secondaryActionLabel,
   onConfirm,
   onSecondaryAction,
   onCancel,
 }) => {
+  const { t } = useI18n();
   if (!open) return null;
+  const resolvedCancelLabel = cancelLabel ?? t("common.cancel");
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
@@ -61,7 +64,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             onClick={onCancel}
             className="px-4 py-2 rounded-xl text-xs font-medium text-app-muted hover:text-app-text bg-app-surface hover:bg-app-hover border border-app-border transition-colors"
           >
-            {cancelLabel}
+            {resolvedCancelLabel}
           </button>
           {secondaryActionLabel && onSecondaryAction && (
             <button

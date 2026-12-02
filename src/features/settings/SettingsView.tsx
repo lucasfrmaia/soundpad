@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Sun,
   Moon,
@@ -16,8 +16,10 @@ import {
   Gauge,
   Check,
   Mic,
+  Languages,
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useI18n } from "@/i18n";
 import {
   apiGetAudioDevices,
   apiGetInputAudioDevices,
@@ -45,9 +47,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onUpdateSettings,
   onLibraryFolderChanged,
 }) => {
+  const { t, locale, supportedLocales } = useI18n();
   const [devices, setDevices] = useState<AudioDeviceInfo[]>([]);
   const [inputDevices, setInputDevices] = useState<AudioDeviceInfo[]>([]);
   const [vbStatus, setVbStatus] = useState<VbCableStatus | null>(null);
+  const [loadingDevices, setLoadingDevices] = useState(true);
+  const [hasLoadedDevicesOnce, setHasLoadedDevicesOnce] = useState(false);
   const [folderInput, setFolderInput] = useState(settings.library_path || "");
   const [pendingFolderMigration, setPendingFolderMigration] = useState<
     string | null
@@ -56,7 +61,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const pushNotification = useSoundpadStore((s) => s.pushNotification);
 
-  const refreshDevices = async () => {
+  const refreshDevices = useCallback(async () => {
+    setLoadingDevices(true);
     try {
       const [devList, inList, vb] = await Promise.all([
         apiGetAudioDevices(),
@@ -68,12 +74,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setVbStatus(vb);
     } catch {
       // ignore
+    } finally {
+      setLoadingDevices(false);
+      setHasLoadedDevicesOnce(true);
     }
-  };
+  }, []);
 
   useEffect(() => {
     refreshDevices();
-  }, []);
+  }, [refreshDevices]);
 
   useEffect(() => {
     setFolderInput(settings.library_path || "");
@@ -97,14 +106,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setIsRecordingHotkey(false);
       pushNotification({
         type: "success",
-        title: "Atalho global registrado",
+        title: t("settings.hotkeySaved"),
         message: combo,
       });
     };
 
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [isRecordingHotkey, settings, onUpdateSettings, pushNotification]);
+  }, [isRecordingHotkey, settings, onUpdateSettings, pushNotification, t]);
 
   const handleBrowseFolder = async () => {
     if (isTauriRuntime()) {
@@ -112,7 +121,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       const selected = await openDialog({
         directory: true,
         multiple: false,
-        title: "Escolher Nova Pasta Padrão da Biblioteca",
+        title: t("settings.pickLibraryTitle"),
       });
       if (typeof selected === "string" && selected.trim()) {
         setFolderInput(selected);
@@ -138,14 +147,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       pushNotification({
         type: "success",
         title: migrateExisting
-          ? "Pasta alterada e áudios migrados"
-          : "Nova pasta padrão ativada",
+          ? t("settings.folderMigrated")
+          : t("settings.folderActivated"),
         message: pendingFolderMigration,
       });
     } catch (err) {
       pushNotification({
         type: "error",
-        title: "Falha ao alterar pasta",
+        title: t("settings.folderError"),
         message: err instanceof Error ? err.message : String(err),
       });
     } finally {
@@ -153,137 +162,213 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
+  const masterVolPct = Math.round(Math.min(2, settings.master_volume) * 100);
+  const micVolPct = Math.round(
+    Math.min(2, settings.mic_volume ?? 1.0) * 100
+  );
+
   return (
     <div className="flex-1 h-full overflow-y-auto px-6 py-6 bg-app-bg select-none">
       <div className="max-w-4xl mx-auto space-y-5 pb-10">
         <div className="flex items-center justify-between pb-3 border-b border-app-border">
           <div>
             <h1 className="text-base font-extrabold text-app-text tracking-tight uppercase">
-              Configurações
+              {t("settings.title")}
             </h1>
-            <p className="text-xs text-app-muted">
-              Escolha sua saída de áudio e ajuste suas preferências.
-            </p>
+            <p className="text-xs text-app-muted">{t("settings.subtitle")}</p>
           </div>
           <button
+            type="button"
             onClick={refreshDevices}
-            className="h-8 px-3 rounded-lg bg-app-surface hover:bg-app-hover border border-app-border text-xs font-semibold text-app-text flex items-center gap-1.5 transition-colors"
+            disabled={loadingDevices}
+            className="h-8 px-3 rounded-lg bg-app-card hover:bg-app-hover border border-app-border text-xs font-semibold text-app-text flex items-center gap-1.5 transition-colors"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-app-accent" />
-            <span>Atualizar dispositivos</span>
+            <RefreshCw
+              className={`w-3.5 h-3.5 text-app-accent ${
+                loadingDevices ? "animate-spin" : ""
+              }`}
+            />
+            <span>{t("settings.refreshDevices")}</span>
           </button>
         </div>
 
-        {/* 1. Roteamento de Áudio & VB-CABLE */}
-        <section className="p-5 rounded-xl bg-app-surface/70 border border-app-border space-y-4">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-app-text">
-            <Radio className="w-4 h-4 text-app-accent" />
-            <span>Roteamento de Saída & VB-CABLE</span>
+        {/* 1. Output Routing & VB-CABLE */}
+        <section className="p-5 rounded-2xl bg-app-card/55 border border-app-border space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-app-text">
+              <Radio className="w-4 h-4 text-app-accent" />
+              <span>{t("settings.routingSection")}</span>
+            </div>
+            {!hasLoadedDevicesOnce && (
+              <span className="text-[11px] font-mono text-app-subtle">
+                {t("settings.loadingDevices")}
+              </span>
+            )}
           </div>
 
-          {vbStatus && (
-            <div
-              className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs ${
-                vbStatus.detected
-                  ? "bg-app-accent/10 border-app-accent/35 text-app-text"
-                  : "bg-amber-500/10 border-amber-500/35 text-amber-200"
-              }`}
-            >
-              <div className="flex items-start gap-3 flex-1 min-w-[240px]">
-                {vbStatus.detected ? (
-                  <CheckCircle2 className="w-4 h-4 text-app-accent shrink-0 mt-0.5" />
-                ) : (
-                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                )}
-                <div>
-                  <div className="font-bold">
-                    {vbStatus.detected
-                      ? "VB-CABLE (CABLE Input) Detectado"
-                      : "Driver VB-CABLE Não Encontrado"}
-                  </div>
-                  <p className="text-app-muted mt-0.5 leading-relaxed">
-                    {vbStatus.diagnostic_message}
-                  </p>
-                </div>
-              </div>
-              {vbStatus.detected &&
-                vbStatus.cable_input_device &&
-                settings.output_device_name !== vbStatus.cable_input_device.name && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateSettings({
-                        ...settings,
-                        output_device_name: vbStatus.cable_input_device!.name,
-                      })
-                    }
-                    className="h-8 px-3.5 rounded-lg bg-app-accent-bright text-[#090c05] font-extrabold text-xs shrink-0 shadow-lime"
-                  >
-                    Ativar VB-CABLE Agora
-                  </button>
-                )}
+          {!hasLoadedDevicesOnce ? (
+            <div className="p-3.5 rounded-xl bg-app-inset border border-app-border animate-pulse space-y-2">
+              <div className="h-3.5 w-48 rounded-md bg-app-hover" />
+              <div className="h-2.5 w-5/6 rounded-md bg-app-card" />
             </div>
+          ) : (
+            vbStatus && (
+              <div
+                className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs ${
+                  vbStatus.detected
+                    ? "bg-app-accent/10 border-app-accent/35 text-app-text"
+                    : "bg-amber-500/10 border-amber-500/35 text-amber-200"
+                }`}
+              >
+                <div className="flex items-start gap-3 flex-1 min-w-[240px]">
+                  {vbStatus.detected ? (
+                    <CheckCircle2 className="w-4 h-4 text-app-accent shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  )}
+                  <div>
+                    <div className="font-bold">
+                      {vbStatus.detected
+                        ? t("settings.vbDetected")
+                        : t("settings.vbNotFound")}
+                    </div>
+                    <p className="text-app-muted mt-0.5 leading-relaxed">
+                      {vbStatus.diagnostic_message}
+                    </p>
+                  </div>
+                </div>
+                {vbStatus.detected &&
+                  vbStatus.cable_input_device &&
+                  settings.output_device_name !==
+                    vbStatus.cable_input_device.name && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateSettings({
+                          ...settings,
+                          output_device_name:
+                            vbStatus.cable_input_device!.name,
+                        })
+                      }
+                      className="h-8 px-3.5 rounded-lg bg-app-accent-bright text-[#090c05] font-extrabold text-xs shrink-0 shadow-lime"
+                    >
+                      {t("settings.activateVbNow")}
+                    </button>
+                  )}
+              </div>
+            )
           )}
 
-          {/* Selectable Hardware Endpoint Cards (No ugly native <select>!) */}
+          {/* Output Hardware Endpoint Cards */}
           <div className="space-y-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-app-subtle block">
-              Dispositivo de Saída Principal (Para onde o Soundpad envia o som)
+              {t("settings.primaryOutputLabel")}
             </span>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              {devices.map((d) => {
-                const selected =
-                  settings.output_device_name === d.name ||
-                  (!settings.output_device_name && d.is_vb_cable);
-                return (
-                  <button
-                    key={d.id}
-                    type="button"
-                    onClick={() =>
-                      onUpdateSettings({
-                        ...settings,
-                        output_device_name: d.name,
-                      })
-                    }
-                    className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
-                      selected
-                        ? "bg-app-card border-app-accent shadow-pad"
-                        : "bg-app-card/50 border-app-border hover:border-app-border-strong"
-                    }`}
+
+            {!hasLoadedDevicesOnce ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {Array.from({ length: 4 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3 rounded-xl bg-app-inset border border-app-border animate-pulse space-y-2"
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        {d.is_vb_cable && (
-                          <span className="px-1.5 py-[1px] rounded bg-app-accent/15 text-app-accent text-[9px] font-mono font-bold">
-                            VB-CABLE
+                    <div className="h-3.5 w-3/4 rounded-md bg-app-hover" />
+                    <div className="h-2.5 w-1/3 rounded-md bg-app-card" />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {devices.map((d) => {
+                  const selected =
+                    settings.output_device_name === d.name ||
+                    (!settings.output_device_name && d.is_vb_cable);
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateSettings({
+                          ...settings,
+                          output_device_name: d.name,
+                        })
+                      }
+                      className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
+                        selected
+                          ? "bg-app-card border-app-accent"
+                          : "bg-app-inset border-app-border hover:border-app-border-strong"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          {d.is_vb_cable && (
+                            <span className="px-1.5 py-[1px] rounded bg-app-accent/15 text-app-accent text-[9px] font-mono font-bold">
+                              VB-CABLE
+                            </span>
+                          )}
+                          <span className="text-xs font-bold text-app-text truncate">
+                            {d.name}
                           </span>
-                        )}
-                        <span className="text-xs font-bold text-app-text truncate">
-                          {d.name}
+                        </div>
+                        <span className="text-[10px] font-mono text-app-subtle block mt-0.5">
+                          {d.sample_rate} Hz • {d.channels}{" "}
+                          {t("settings.channels")}
                         </span>
                       </div>
-                      <span className="text-[10px] font-mono text-app-subtle block mt-0.5">
-                        {d.sample_rate} Hz • {d.channels} Canais
-                      </span>
-                    </div>
-                    {selected && (
-                      <div className="w-5 h-5 rounded-full bg-app-accent text-black flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 stroke-[3]" />
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+                      {selected && (
+                        <div className="w-5 h-5 rounded-full bg-app-accent text-black flex items-center justify-center shrink-0">
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div className="pt-3 border-t border-app-border">
             <div className="flex items-center justify-between gap-4 mb-2">
-              <label htmlFor="master-volume" className="text-xs font-semibold text-app-text flex items-center gap-2"><Volume2 className="w-4 h-4 text-app-accent" />Volume geral</label>
-              <span className="text-xs font-mono font-semibold text-app-accent tabular-nums">{Math.round(Math.min(2, settings.master_volume) * 100)}%</span>
+              <label
+                htmlFor="master-volume"
+                className="text-xs font-semibold text-app-text flex items-center gap-2"
+              >
+                <Volume2 className="w-4 h-4 text-app-accent" />
+                {t("settings.masterVolume")}
+              </label>
+              <span className="text-xs font-mono font-semibold text-app-accent tabular-nums">
+                {masterVolPct}%
+              </span>
             </div>
-            <input id="master-volume" className="soundpad-slider" style={{ "--slider-pct": `${(Math.round(Math.min(2, settings.master_volume) * 100) / 200) * 100}%` } as React.CSSProperties} type="range" min={0} max={200} step={1} value={Math.round(Math.min(2, settings.master_volume) * 100)} onChange={e => onUpdateSettings({ ...settings, master_volume: Number(e.target.value) / 100 })} aria-valuetext={Math.round(Math.min(2, settings.master_volume) * 100) + "%"} />
-            <div className="flex justify-between text-[10px] font-mono text-app-subtle mt-1"><span>0%</span><span>100%</span><span>200%</span></div>
+            <div className="relative flex items-center">
+              <span className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-[2px] h-2 rounded-full bg-white/15" />
+              <input
+                id="master-volume"
+                className="soundpad-slider relative z-10"
+                style={
+                  {
+                    "--slider-pct": `${(masterVolPct / 200) * 100}%`,
+                  } as React.CSSProperties
+                }
+                type="range"
+                min={0}
+                max={200}
+                step={1}
+                value={masterVolPct}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    ...settings,
+                    master_volume: Number(e.target.value) / 100,
+                  })
+                }
+                aria-valuetext={masterVolPct + "%"}
+              />
+            </div>
+            <div className="flex justify-between text-[10px] font-mono text-app-subtle mt-1">
+              <span>0%</span>
+              <span>100%</span>
+              <span>200%</span>
+            </div>
           </div>
 
           {/* Physical Microphone Passthrough into VB-CABLE */}
@@ -293,10 +378,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <Mic className="w-4 h-4 text-app-accent" />
                 <div>
                   <div className="text-xs font-bold text-app-text">
-                    Mixar seu Microfone Físico no VB-CABLE (Sua Voz + Soundpad)
+                    {t("settings.micBridgeTitle")}
                   </div>
                   <div className="text-[11px] text-app-muted">
-                    Envia sua voz junto com os sons do Soundpad para o CABLE Output (sem eco nos seus fones)
+                    {t("settings.micBridgeDesc")}
                   </div>
                 </div>
               </div>
@@ -306,84 +391,111 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onClick={() =>
                   onUpdateSettings({
                     ...settings,
-                    enable_mic_passthrough: !(settings.enable_mic_passthrough ?? true),
+                    enable_mic_passthrough: !(
+                      settings.enable_mic_passthrough ?? true
+                    ),
                   })
                 }
                 className={`h-8 px-3.5 rounded-lg text-xs font-bold border transition-all ${
-                  (settings.enable_mic_passthrough ?? true)
+                  settings.enable_mic_passthrough ?? true
                     ? "bg-app-accent text-black border-app-accent shadow-lime"
                     : "bg-app-card text-app-muted border-app-border"
                 }`}
               >
-                {(settings.enable_mic_passthrough ?? true) ? "Microfone Ativo" : "Desativado"}
+                {settings.enable_mic_passthrough ?? true
+                  ? t("settings.micActive")
+                  : t("settings.disabled")}
               </button>
             </div>
 
             {(settings.enable_mic_passthrough ?? true) && (
               <div className="space-y-3 pl-1">
-                {inputDevices.length > 0 && (
+                {!hasLoadedDevicesOnce ? (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                    {inputDevices.map((mic) => {
-                      const selected =
-                        settings.input_mic_device_name === mic.name ||
-                        (!settings.input_mic_device_name && mic.is_default);
-                      return (
-                        <button
-                          key={mic.id}
-                          type="button"
-                          onClick={() =>
-                            onUpdateSettings({
-                              ...settings,
-                              input_mic_device_name: mic.name,
-                            })
-                          }
-                          className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
-                            selected
-                              ? "bg-app-card border-app-accent"
-                              : "bg-app-inset border-app-border hover:border-app-border-strong"
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-app-text truncate">
-                              {mic.name}
-                            </div>
-                            <span className="text-[10px] font-mono text-app-subtle block mt-0.5">
-                              {mic.sample_rate} Hz • {mic.channels} ch
-                            </span>
-                          </div>
-                          {selected && (
-                            <div className="w-5 h-5 rounded-full bg-app-accent text-black flex items-center justify-center shrink-0">
-                              <Check className="w-3 h-3 stroke-[3]" />
-                            </div>
-                          )}
-                        </button>
-                      );
-                    })}
+                    {Array.from({ length: 2 }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        className="p-2.5 rounded-xl bg-app-inset border border-app-border animate-pulse space-y-2"
+                      >
+                        <div className="h-3.5 w-2/3 rounded-md bg-app-hover" />
+                        <div className="h-2.5 w-1/3 rounded-md bg-app-card" />
+                      </div>
+                    ))}
                   </div>
+                ) : (
+                  inputDevices.length > 0 && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      {inputDevices.map((mic) => {
+                        const selected =
+                          settings.input_mic_device_name === mic.name ||
+                          (!settings.input_mic_device_name && mic.is_default);
+                        return (
+                          <button
+                            key={mic.id}
+                            type="button"
+                            onClick={() =>
+                              onUpdateSettings({
+                                ...settings,
+                                input_mic_device_name: mic.name,
+                              })
+                            }
+                            className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
+                              selected
+                                ? "bg-app-card border-app-accent"
+                                : "bg-app-inset border-app-border hover:border-app-border-strong"
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-app-text truncate">
+                                {mic.name}
+                              </div>
+                              <span className="text-[10px] font-mono text-app-subtle block mt-0.5">
+                                {mic.sample_rate} Hz • {mic.channels} ch
+                              </span>
+                            </div>
+                            {selected && (
+                              <div className="w-5 h-5 rounded-full bg-app-accent text-black flex items-center justify-center shrink-0">
+                                <Check className="w-3 h-3 stroke-[3]" />
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )
                 )}
 
                 <div>
                   <div className="flex items-center justify-between gap-4 mb-1">
-                    <span className="text-[11px] font-semibold text-app-muted">Volume do seu Microfone</span>
+                    <span className="text-[11px] font-semibold text-app-muted">
+                      {t("settings.micVolume")}
+                    </span>
                     <span className="text-xs font-mono font-semibold text-app-accent tabular-nums">
-                      {Math.round(Math.min(2, settings.mic_volume ?? 1.0) * 100)}%
+                      {micVolPct}%
                     </span>
                   </div>
-                  <input
-                    className="soundpad-slider"
-                    style={{ "--slider-pct": `${(Math.round(Math.min(2, settings.mic_volume ?? 1.0) * 100) / 200) * 100}%` } as React.CSSProperties}
-                    type="range"
-                    min={0}
-                    max={200}
-                    step={1}
-                    value={Math.round(Math.min(2, settings.mic_volume ?? 1.0) * 100)}
-                    onChange={(e) =>
-                      onUpdateSettings({
-                        ...settings,
-                        mic_volume: Number(e.target.value) / 100,
-                      })
-                    }
-                  />
+                  <div className="relative flex items-center">
+                    <span className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-[2px] h-2 rounded-full bg-white/15" />
+                    <input
+                      className="soundpad-slider relative z-10"
+                      style={
+                        {
+                          "--slider-pct": `${(micVolPct / 200) * 100}%`,
+                        } as React.CSSProperties
+                      }
+                      type="range"
+                      min={0}
+                      max={200}
+                      step={1}
+                      value={micVolPct}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          mic_volume: Number(e.target.value) / 100,
+                        })
+                      }
+                    />
+                  </div>
                 </div>
               </div>
             )}
@@ -396,10 +508,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <Headphones className="w-4 h-4 text-app-accent" />
                 <div>
                   <div className="text-xs font-bold text-app-text">
-                    Monitoramento Local (Escutar nos seus fones)
+                    {t("settings.monitorTitle")}
                   </div>
                   <div className="text-[11px] text-app-muted">
-                    Duplica apenas os sons do Soundpad para seus fones sem causar loop no microfone
+                    {t("settings.monitorDesc")}
                   </div>
                 </div>
               </div>
@@ -418,70 +530,88 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     : "bg-app-card text-app-muted border-app-border"
                 }`}
               >
-                {settings.enable_local_monitoring ? "Monitoramento Ativo" : "Desativado"}
+                {settings.enable_local_monitoring
+                  ? t("settings.monitorActive")
+                  : t("settings.disabled")}
               </button>
             </div>
 
-            {settings.enable_local_monitoring && devices.filter((d) => !d.is_vb_cable).length > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pl-1">
-                {devices
-                  .filter((d) => !d.is_vb_cable)
-                  .map((d) => {
-                    const selected =
-                      settings.monitor_device_name === d.name ||
-                      (!settings.monitor_device_name && d.is_default);
-                    return (
-                      <button
-                        key={d.id}
-                        type="button"
-                        onClick={() =>
-                          onUpdateSettings({
-                            ...settings,
-                            monitor_device_name: d.name,
-                          })
-                        }
-                        className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
-                          selected
-                            ? "bg-app-card border-app-accent"
-                            : "bg-app-inset border-app-border hover:border-app-border-strong"
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-app-text truncate">
-                            {d.name}
-                          </div>
-                          <span className="text-[10px] font-mono text-app-subtle block mt-0.5">
-                            {d.sample_rate} Hz • {d.channels} Canais
-                          </span>
-                        </div>
-                        {selected && (
-                          <div className="w-5 h-5 rounded-full bg-app-accent text-black flex items-center justify-center shrink-0">
-                            <Check className="w-3 h-3 stroke-[3]" />
-                          </div>
-                        )}
-                      </button>
-                    );
-                  })}
-              </div>
-            )}
+            {settings.enable_local_monitoring &&
+              (!hasLoadedDevicesOnce ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pl-1">
+                  {Array.from({ length: 2 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="p-2.5 rounded-xl bg-app-inset border border-app-border animate-pulse space-y-2"
+                    >
+                      <div className="h-3.5 w-2/3 rounded-md bg-app-hover" />
+                      <div className="h-2.5 w-1/3 rounded-md bg-app-card" />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                devices.filter((d) => !d.is_vb_cable).length > 0 && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pl-1">
+                    {devices
+                      .filter((d) => !d.is_vb_cable)
+                      .map((d) => {
+                        const selected =
+                          settings.monitor_device_name === d.name ||
+                          (!settings.monitor_device_name && d.is_default);
+                        return (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() =>
+                              onUpdateSettings({
+                                ...settings,
+                                monitor_device_name: d.name,
+                              })
+                            }
+                            className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
+                              selected
+                                ? "bg-app-card border-app-accent"
+                                : "bg-app-inset border-app-border hover:border-app-border-strong"
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-app-text truncate">
+                                {d.name}
+                              </div>
+                              <span className="text-[10px] font-mono text-app-subtle block mt-0.5">
+                                {d.sample_rate} Hz • {d.channels}{" "}
+                                {t("settings.channels")}
+                              </span>
+                            </div>
+                            {selected && (
+                              <div className="w-5 h-5 rounded-full bg-app-accent text-black flex items-center justify-center shrink-0">
+                                <Check className="w-3 h-3 stroke-[3]" />
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                  </div>
+                )
+              ))}
           </div>
         </section>
 
-        {/* 2. Motor DSP, Simultaneidade & Anti-Clipping */}
-        <section className="p-5 rounded-xl bg-app-surface/70 border border-app-border space-y-4">
+        {/* 2. Multivoice Mixer & Anti-Clipping */}
+        <section className="p-5 rounded-2xl bg-app-card/55 border border-app-border space-y-4">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-app-text">
             <ShieldCheck className="w-4 h-4 text-app-accent" />
-            <span>Mixer Multivoz & Proteção Anti-Clipping</span>
+            <span>{t("settings.mixerSection")}</span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="p-3.5 rounded-xl bg-app-card border border-app-border flex items-center justify-between">
               <div>
                 <div className="text-xs font-bold text-app-text">
-                  Permitir Reprodução Simultânea
+                  {t("settings.concurrentTitle")}
                 </div>
                 <div className="text-[11px] text-app-muted">
-                  Tocar múltiplos sons ao mesmo tempo no mixer
+                  {t("settings.concurrentDesc")}
                 </div>
               </div>
               <button
@@ -489,7 +619,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onClick={() =>
                   onUpdateSettings({
                     ...settings,
-                    allow_concurrent_playback: !settings.allow_concurrent_playback,
+                    allow_concurrent_playback:
+                      !settings.allow_concurrent_playback,
                   })
                 }
                 className={`w-11 h-6 rounded-full p-0.5 transition-colors ${
@@ -511,13 +642,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="p-3.5 rounded-xl bg-app-card border border-app-border flex items-center justify-between">
               <div>
                 <div className="text-xs font-bold text-app-text">
-                  Limite de Vozes Simultâneas
+                  {t("settings.maxVoicesTitle")}
                 </div>
                 <div className="text-[11px] text-app-muted">
-                  Evita sobrecarga de CPU e saturação
+                  {t("settings.maxVoicesDesc")}
                 </div>
               </div>
-              <div className="inline-flex p-0.5 rounded-lg bg-app-surface border border-app-border">
+              <div className="inline-flex p-0.5 rounded-lg bg-app-inset border border-app-border">
                 {[4, 8, 12, 16].map((n) => (
                   <button
                     key={n}
@@ -530,7 +661,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }
                     className={`px-2.5 py-1 rounded-md text-xs font-mono font-bold ${
                       settings.max_concurrent_voices === n
-                        ? "bg-app-card text-app-accent"
+                        ? "bg-app-hover text-app-accent"
                         : "text-app-muted hover:text-app-text"
                     }`}
                   >
@@ -541,28 +672,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          {/* Anti-Clipping Policy Segmented Selector */}
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-app-subtle block mb-2">
-              Política de Prevenção de Clipping (Para Ganhos de até 200%)
+              {t("settings.clippingLabel")}
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {(
                 [
                   {
                     id: "soft_limiter",
-                    title: "Limitação suave",
-                    desc: "Compressão suave Tanh sem distorção metálica",
+                    title: t("settings.clipping.softTitle"),
+                    desc: t("settings.clipping.softDesc"),
                   },
                   {
                     id: "hard_clamp",
-                    title: "Limitação estrita",
-                    desc: "Corte estrito nos limites -1.0 a +1.0 dBFS",
+                    title: t("settings.clipping.hardTitle"),
+                    desc: t("settings.clipping.hardDesc"),
                   },
                   {
                     id: "auto_normalize",
-                    title: "Normalização automática",
-                    desc: "Escala automática conforme o número de vozes",
+                    title: t("settings.clipping.autoTitle"),
+                    desc: t("settings.clipping.autoDesc"),
                   },
                 ] as { id: ClippingPolicy; title: string; desc: string }[]
               ).map((pol) => {
@@ -579,13 +709,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }
                     className={`p-3 rounded-xl border text-left transition-all ${
                       active
-                        ? "bg-app-card border-app-accent shadow-pad"
-                        : "bg-app-card/50 border-app-border hover:border-app-border-strong"
+                        ? "bg-app-card border-app-accent"
+                        : "bg-app-inset border-app-border hover:border-app-border-strong"
                     }`}
                   >
                     <div className="text-xs font-bold text-app-text flex items-center justify-between">
                       <span>{pol.title}</span>
-                      {active && <Check className="w-3.5 h-3.5 text-app-accent" />}
+                      {active && (
+                        <Check className="w-3.5 h-3.5 text-app-accent" />
+                      )}
                     </div>
                     <p className="text-[11px] text-app-muted mt-0.5">
                       {pol.desc}
@@ -597,21 +729,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </section>
 
-        {/* 3. Persistência Independente de Volume e Velocidade (Section 13) */}
-        <section className="p-5 rounded-xl bg-app-surface/70 border border-app-border space-y-4">
+        {/* 3. Independent Persistence Policies */}
+        <section className="p-5 rounded-2xl bg-app-card/55 border border-app-border space-y-4">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-app-text">
             <Sliders className="w-4 h-4 text-app-accent" />
-            <span>Persistência Independente de Volume e Velocidade</span>
+            <span>{t("settings.persistenceSection")}</span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {/* Volume Policy */}
             <div className="p-4 rounded-xl bg-app-card border border-app-border space-y-2.5">
               <div className="flex items-center gap-2 text-xs font-bold text-app-text">
                 <Volume2 className="w-3.5 h-3.5 text-app-accent" />
-                <span>Volume Individual (0%–200%)</span>
+                <span>{t("settings.individualVolume")}</span>
               </div>
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-app-surface border border-app-border">
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-app-inset border border-app-border">
                 <button
                   type="button"
                   onClick={() =>
@@ -622,11 +753,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   }
                   className={`py-1.5 px-2 rounded-md text-[11px] font-bold transition-all ${
                     settings.persist_individual_volume
-                      ? "bg-app-card text-app-accent shadow-sm"
+                      ? "bg-app-hover text-app-accent shadow-sm"
                       : "text-app-muted hover:text-app-text"
                   }`}
                 >
-                  Manter Último
+                  {t("settings.keepLast")}
                 </button>
                 <button
                   type="button"
@@ -638,20 +769,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   }
                   className={`py-1.5 px-2 rounded-md text-[11px] font-bold transition-all ${
                     !settings.persist_individual_volume
-                      ? "bg-app-card text-app-accent shadow-sm"
+                      ? "bg-app-hover text-app-accent shadow-sm"
                       : "text-app-muted hover:text-app-text"
                   }`}
                 >
-                  Resetar p/ 100%
+                  {t("settings.reset100")}
                 </button>
               </div>
             </div>
 
-            {/* Speed Policy */}
             <div className="p-4 rounded-xl bg-app-card border border-app-border space-y-2.5">
               <div className="flex items-center gap-2 text-xs font-bold text-app-text">
                 <Gauge className="w-3.5 h-3.5 text-app-accent" />
-                <span>Velocidade (50%–200%)</span>
+                <span>{t("settings.individualSpeed")}</span>
               </div>
               <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-app-inset border border-app-border">
                 <button
@@ -668,7 +798,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       : "text-app-muted hover:text-app-text"
                   }`}
                 >
-                  Manter Última
+                  {t("settings.keepLastFem")}
                 </button>
                 <button
                   type="button"
@@ -684,40 +814,88 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       : "text-app-muted hover:text-app-text"
                   }`}
                 >
-                  Resetar p/ 1.00x
+                  {t("settings.reset1x")}
                 </button>
               </div>
             </div>
           </div>
         </section>
 
-        {/* 4. Aparência, Pasta Padrão e Atalho Global */}
-        <section className="p-5 rounded-xl bg-app-surface/70 border border-app-border space-y-4">
+        {/* 4. Language, Appearance, Library Folder & Global Hotkey */}
+        <section className="p-5 rounded-2xl bg-app-card/55 border border-app-border space-y-4">
+          {/* Language Selector (Extensible from SUPPORTED_LOCALES) */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="text-xs font-bold text-app-text">
-                Tema da Interface Desktop
-              </div>
-              <div className="text-[11px] text-app-muted">
-                Modo Escuro Obsidian, Claro ou automático pelo Windows
+            <div className="flex items-center gap-2.5">
+              <Languages className="w-4 h-4 text-app-accent shrink-0" />
+              <div>
+                <div className="text-xs font-bold text-app-text">
+                  {t("settings.languageTitle")}
+                </div>
+                <div className="text-[11px] text-app-muted">
+                  {t("settings.languageDesc")}
+                </div>
               </div>
             </div>
-            <div className="inline-flex p-1 rounded-xl bg-app-card border border-app-border gap-1">
-              {(
-                [
-                  { id: "dark", label: "Escuro", icon: Moon },
-                  { id: "light", label: "Claro", icon: Sun },
-                  { id: "system", label: "Sistema", icon: Monitor },
-                ] as { id: ThemeMode; label: string; icon: React.ElementType }[]
-              ).map((t) => {
-                const Icon = t.icon;
-                const active = settings.theme === t.id;
+            <div className="inline-flex flex-wrap p-1 rounded-xl bg-app-inset border border-app-border gap-1">
+              {supportedLocales.map((item) => {
+                const active = locale === item.code;
                 return (
                   <button
-                    key={t.id}
+                    key={item.code}
                     type="button"
                     onClick={() =>
-                      onUpdateSettings({ ...settings, theme: t.id })
+                      onUpdateSettings({ ...settings, language: item.code })
+                    }
+                    className={`h-7 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
+                      active
+                        ? "bg-app-accent text-black shadow-sm"
+                        : "text-app-muted hover:text-app-text"
+                    }`}
+                  >
+                    <span
+                      className={`text-[10px] font-mono px-1 rounded ${
+                        active ? "bg-black/15" : "bg-app-hover"
+                      }`}
+                    >
+                      {item.shortLabel}
+                    </span>
+                    <span>{item.nativeName}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Theme Selector */}
+          <div className="pt-3 border-t border-app-border flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-bold text-app-text">
+                {t("settings.themeTitle")}
+              </div>
+              <div className="text-[11px] text-app-muted">
+                {t("settings.themeDesc")}
+              </div>
+            </div>
+            <div className="inline-flex p-1 rounded-xl bg-app-inset border border-app-border gap-1">
+              {(
+                [
+                  { id: "dark", label: t("settings.theme.dark"), icon: Moon },
+                  { id: "light", label: t("settings.theme.light"), icon: Sun },
+                  {
+                    id: "system",
+                    label: t("settings.theme.system"),
+                    icon: Monitor,
+                  },
+                ] as { id: ThemeMode; label: string; icon: React.ElementType }[]
+              ).map((item) => {
+                const Icon = item.icon;
+                const active = settings.theme === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() =>
+                      onUpdateSettings({ ...settings, theme: item.id })
                     }
                     className={`h-7 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
                       active
@@ -726,23 +904,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
-                    <span>{t.label}</span>
+                    <span>{item.label}</span>
                   </button>
                 );
               })}
             </div>
           </div>
 
+          {/* Library Folder */}
           <div className="pt-3 border-t border-app-border">
             <label className="block text-xs font-bold text-app-text mb-1.5">
-              Diretório Sincronizado da Biblioteca
+              {t("settings.libraryFolderLabel")}
             </label>
             <div className="flex flex-wrap gap-2">
               <input
                 type="text"
                 value={folderInput}
                 onChange={(e) => setFolderInput(e.target.value)}
-                className="flex-1 min-w-[240px] h-8 px-3 rounded-lg bg-app-bg border border-app-border text-xs font-mono text-app-text focus:outline-none focus:border-app-accent"
+                className="flex-1 min-w-[240px] h-8 px-3 rounded-lg bg-app-inset border border-app-border text-xs font-mono text-app-text focus:outline-none focus:border-app-accent"
               />
               <button
                 type="button"
@@ -759,20 +938,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="h-8 px-3.5 rounded-lg bg-app-card hover:bg-app-hover border border-app-border text-xs font-bold text-app-text flex items-center gap-1.5 transition-colors"
               >
                 <FolderOpen className="w-3.5 h-3.5 text-app-accent" />
-                <span>Alterar Pasta...</span>
+                <span>{t("settings.changeFolderBtn")}</span>
               </button>
             </div>
           </div>
 
+          {/* Global Emergency Hotkey */}
           <div className="pt-3 border-t border-app-border flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <Keyboard className="w-4 h-4 text-app-accent" />
               <div>
                 <div className="text-xs font-bold text-app-text">
-                  Atalho Global de Emergência (Parar Todos os Áudios)
+                  {t("settings.hotkeyTitle")}
                 </div>
                 <div className="text-[11px] text-app-muted">
-                  Clique no botão ao lado e pressione a combinação desejada
+                  {t("settings.hotkeyDesc")}
                 </div>
               </div>
             </div>
@@ -787,7 +967,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               }`}
             >
               {isRecordingHotkey
-                ? "Pressione as teclas..."
+                ? t("settings.pressKeys")
                 : settings.stop_all_hotkey}
             </button>
           </div>
@@ -796,10 +976,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       <ConfirmDialog
         open={Boolean(pendingFolderMigration)}
-        title="Alterar diretório da biblioteca"
-        description={`Como deseja configurar a nova pasta "${pendingFolderMigration}"? Você pode copiar automaticamente os arquivos atuais para a nova pasta ou apenas abrir os arquivos já presentes nela.`}
-        confirmLabel="Migrar e Copiar Arquivos"
-        secondaryActionLabel="Apenas Usar Nova Pasta"
+        title={t("settings.folderDialogTitle")}
+        description={t("settings.folderDialogDesc", {
+          folder: pendingFolderMigration || "",
+        })}
+        confirmLabel={t("settings.folderMigrateConfirm")}
+        secondaryActionLabel={t("settings.folderUseOnly")}
         variant="lime"
         onConfirm={() => applyFolderChange(true)}
         onSecondaryAction={() => applyFolderChange(false)}
