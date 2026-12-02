@@ -4,7 +4,6 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
   Play,
-  Pause,
   Square,
   Star,
   MoreVertical,
@@ -55,6 +54,22 @@ interface SoundCardProps {
   onToggleCollection: (collectionId: string, soundId: string) => void;
 }
 
+function speedToSliderPos(speed: number): number {
+  const clamped = Math.max(0.5, Math.min(2.0, speed));
+  if (clamped <= 1.0) {
+    return Math.round(((clamped - 0.5) / 0.5) * 50);
+  }
+  return Math.round(50 + ((clamped - 1.0) / 1.0) * 50);
+}
+
+function sliderPosToSpeed(pos: number): number {
+  const clamped = Math.max(0, Math.min(100, pos));
+  if (clamped <= 50) {
+    return Number((0.5 + (clamped / 50) * 0.5).toFixed(2));
+  }
+  return Number((1.0 + ((clamped - 50) / 50) * 1.0).toFixed(2));
+}
+
 export const SoundCard: React.FC<SoundCardProps> = ({
   index,
   sound,
@@ -66,7 +81,6 @@ export const SoundCard: React.FC<SoundCardProps> = ({
   collections,
   onSelect,
   onPlayToggle,
-  onStop,
   onToggleFavorite,
   onToggleExpandControls,
   onChangeGainAndSpeed,
@@ -191,19 +205,22 @@ export const SoundCard: React.FC<SoundCardProps> = ({
   };
 
   const changeGain = (value: number) => {
-    const gain = Math.max(0, Math.min(2, value));
+    const pct = Math.max(0, Math.min(200, Math.round(value * 100)));
+    const gain = pct / 100;
     setLocalGain(gain);
     onChangeGainAndSpeed(sound.id, gain, undefined);
   };
 
   const changeSpeed = (value: number) => {
-    const speed = Math.max(0.5, Math.min(2, value));
+    const speed = Number(Math.max(0.5, Math.min(2, value)).toFixed(2));
     setLocalSpeed(speed);
     onChangeGainAndSpeed(sound.id, undefined, speed);
   };
 
-  const gainPct = `${Math.round((localGain / 2) * 100)}%`;
-  const speedPct = `${Math.round(((localSpeed - 0.5) / 1.5) * 100)}%`;
+  const gainPercent = Math.max(0, Math.min(200, Math.round(localGain * 100)));
+  const speedSliderPos = speedToSliderPos(localSpeed);
+  const gainPct = `${(gainPercent / 200) * 100}%`;
+  const speedPct = `${speedSliderPos}%`;
 
   const dragProps = isCustomOrder ? { ...attributes, ...listeners } : {};
 
@@ -238,10 +255,10 @@ export const SoundCard: React.FC<SoundCardProps> = ({
             </span>
           )}
 
-          {/* Circular Play / Pause Button */}
+          {/* Circular Play / Stop Button */}
           <button
             type="button"
-            aria-label={(isPlaying ? "Pausar " : "Reproduzir ") + sound.title}
+            aria-label={(isPlaying ? "Parar " : "Reproduzir ") + sound.title}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
@@ -257,7 +274,7 @@ export const SoundCard: React.FC<SoundCardProps> = ({
             }`}
           >
             {isPlaying ? (
-              <Pause className="w-4 h-4 fill-current" />
+              <Square className="w-3.5 h-3.5 fill-current" />
             ) : (
               <Play className="w-4 h-4 fill-current ml-0.5" />
             )}
@@ -327,22 +344,6 @@ export const SoundCard: React.FC<SoundCardProps> = ({
                 <span className="px-1.5 py-[1px] rounded bg-app-inset border border-app-border text-[9px] uppercase text-app-subtle">
                   {sound.format}
                 </span>
-              )}
-
-              {activeVoice && (
-                <button
-                  type="button"
-                  title="Stop audio"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onStop(sound.id);
-                  }}
-                  className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded bg-app-accent/15 text-app-accent hover:bg-red-500/20 hover:text-red-400 text-[10px] font-sans font-semibold transition-colors"
-                >
-                  <Square className="w-2.5 h-2.5 fill-current" />
-                  <span>Stop</span>
-                </button>
               )}
             </div>
           </div>
@@ -428,60 +429,66 @@ export const SoundCard: React.FC<SoundCardProps> = ({
               onClick={(e) => e.stopPropagation()}
               className="mt-3.5 p-3 rounded-xl bg-app-inset border border-app-border space-y-2.5"
             >
-              {/* Volume Row */}
+              {/* Volume Row (0% - 200%, step 1%, 100% = exact 50% midpoint) */}
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
                   title="Reset volume to 100%"
                   aria-label="Reset volume to 100%"
                   onClick={() => changeGain(1)}
-                  className="text-app-subtle hover:text-app-accent transition-colors shrink-0"
+                  className="w-4 flex items-center justify-center text-app-subtle hover:text-app-accent transition-colors shrink-0"
                 >
                   <Volume2 className="w-3.5 h-3.5" />
                 </button>
-                <input
-                  id={"gain-" + sound.id}
-                  className="soundpad-slider flex-1 min-w-0"
-                  style={{ "--slider-pct": gainPct } as React.CSSProperties}
-                  type="range"
-                  min={0}
-                  max={2}
-                  step={0.02}
-                  value={localGain}
-                  aria-label="Volume"
-                  aria-valuetext={Math.round(localGain * 100) + "%"}
-                  onChange={(e) => changeGain(Number(e.target.value))}
-                />
-                <span className="w-10 text-right text-[11px] font-mono font-semibold text-app-muted tabular-nums shrink-0">
-                  {Math.round(localGain * 100)}%
+                <div className="relative flex-1 min-w-0 flex items-center">
+                  <span className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-[2px] h-2 rounded-full bg-white/15" />
+                  <input
+                    id={"gain-" + sound.id}
+                    className="soundpad-slider relative z-10 w-full"
+                    style={{ "--slider-pct": gainPct } as React.CSSProperties}
+                    type="range"
+                    min={0}
+                    max={200}
+                    step={1}
+                    value={gainPercent}
+                    aria-label="Volume"
+                    aria-valuetext={gainPercent + "%"}
+                    onChange={(e) => changeGain(Number(e.target.value) / 100)}
+                  />
+                </div>
+                <span className="w-11 text-right text-[11px] font-mono font-semibold text-app-muted tabular-nums shrink-0">
+                  {gainPercent}%
                 </span>
               </div>
 
-              {/* Speed Row */}
+              {/* Speed Row (0.50x - 2.00x, symmetric around 1.00x = exact 50% midpoint) */}
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
                   title="Reset speed to 1.00x"
                   aria-label="Reset speed to 1.00x"
                   onClick={() => changeSpeed(1)}
-                  className="text-app-subtle hover:text-app-accent transition-colors shrink-0"
+                  className="w-4 flex items-center justify-center text-app-subtle hover:text-app-accent transition-colors shrink-0"
                 >
                   <Gauge className="w-3.5 h-3.5" />
                 </button>
-                <input
-                  id={"speed-" + sound.id}
-                  className="soundpad-slider flex-1 min-w-0"
-                  style={{ "--slider-pct": speedPct } as React.CSSProperties}
-                  type="range"
-                  min={0.5}
-                  max={2}
-                  step={0.05}
-                  value={localSpeed}
-                  aria-label="Speed"
-                  aria-valuetext={localSpeed.toFixed(2) + "x"}
-                  onChange={(e) => changeSpeed(Number(e.target.value))}
-                />
-                <span className="w-10 text-right text-[11px] font-mono font-semibold text-app-muted tabular-nums shrink-0">
+                <div className="relative flex-1 min-w-0 flex items-center">
+                  <span className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-[2px] h-2 rounded-full bg-white/15" />
+                  <input
+                    id={"speed-" + sound.id}
+                    className="soundpad-slider relative z-10 w-full"
+                    style={{ "--slider-pct": speedPct } as React.CSSProperties}
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={speedSliderPos}
+                    aria-label="Speed"
+                    aria-valuetext={localSpeed.toFixed(2) + "x"}
+                    onChange={(e) => changeSpeed(sliderPosToSpeed(Number(e.target.value)))}
+                  />
+                </div>
+                <span className="w-11 text-right text-[11px] font-mono font-semibold text-app-muted tabular-nums shrink-0">
                   {localSpeed.toFixed(2)}x
                 </span>
               </div>

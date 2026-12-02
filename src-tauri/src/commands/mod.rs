@@ -1,12 +1,18 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::audio::app_capture::{
+    list_running_audio_apps as enumerate_running_apps, AppCaptureStatus, RunningAppInfo,
+};
 use crate::audio::engine::{AudioEngine, EngineSnapshot};
 use crate::audio::playback::PlaybackVoiceStatus;
 use crate::database::{CollectionRecord, Database, SoundRecord};
-use crate::devices::{enumerate_output_devices, inspect_vb_cable_status, AudioDeviceInfo, VbCableStatus};
+use crate::devices::{
+    enumerate_input_devices, enumerate_output_devices, inspect_vb_cable_status, AudioDeviceInfo,
+    VbCableStatus,
+};
 use crate::downloads::{DownloadManager, DownloadTaskStatus, ExternalToolStatus, MediaMetadataPreview};
 use crate::editor::{
     build_preview_buffer, export_edited_timeline, load_editor_waveform, split_clips_at_frame,
@@ -350,8 +356,131 @@ pub fn get_audio_devices() -> AppResult<Vec<AudioDeviceInfo>> {
 }
 
 #[tauri::command]
+pub fn get_input_audio_devices() -> AppResult<Vec<AudioDeviceInfo>> {
+    enumerate_input_devices()
+}
+
+#[tauri::command]
 pub fn get_vb_cable_status() -> AppResult<VbCableStatus> {
     inspect_vb_cable_status()
+}
+
+// ---------------------------------------------------------------------------
+// Per-Application Audio-to-Microphone Capture (WASAPI Process Loopback)
+// ---------------------------------------------------------------------------
+
+fn build_live_badged_icon(base: &tauri::image::Image<'_>) -> tauri::image::Image<'static> {
+    let w = base.width();
+    let h = base.height();
+    let mut rgba = base.rgba().to_vec();
+
+    // Draw a crisp glowing red ON-AIR / LIVE badge in the bottom-right corner of the taskbar icon
+    let cx = (w as f32) * 0.74;
+    let cy = (h as f32) * 0.74;
+    let r_outer = ((w.min(h) as f32) * 0.27).max(4.0);
+    let r_ring = ((w.min(h) as f32) * 0.23).max(3.2);
+    let r_inner = ((w.min(h) as f32) * 0.18).max(2.4);
+
+    for y in 0..h {
+        for x in 0..w {
+            let dx = (x as f32) + 0.5 - cx;
+            let dy = (y as f32) + 0.5 - cy;
+            let dist = (dx * dx + dy * dy).sqrt();
+            if dist <= r_outer {
+                let idx = ((y * w + x) * 4) as usize;
+                if idx + 3 < rgba.len() {
+                    if dist <= r_inner {
+                        // Vibrant bright red/orange ON-AIR core (#EF4444)
+                        rgba[idx] = 239;
+                        rgba[idx + 1] = 68;
+                        rgba[idx + 2] = 68;
+                        rgba[idx + 3] = 255;
+                    } else if dist <= r_ring {
+                        // Crisp white highlight ring
+                        rgba[idx] = 255;
+                        rgba[idx + 1] = 255;
+                        rgba[idx + 2] = 255;
+                        rgba[idx + 3] = 255;
+                    } else {
+                        // Dark outer contrast border (#0B0D0E)
+                        rgba[idx] = 11;
+                        rgba[idx + 1] = 13;
+                        rgba[idx + 2] = 14;
+                        rgba[idx + 3] = 255;
+                    }
+                }
+            }
+        }
+    }
+
+    tauri::image::Image::new_owned(rgba, w, h)
+}
+
+pub fn update_app_capture_window_indicator(app: &AppHandle, active_app_name: Option<&str>) {
+    let Some(win) = app.get_webview_window("main") else {
+        return;
+    };
+    if let Some(name) = active_app_name {
+        let _ = win.set_title(&format!("● [MIC AO VIVO: {}] — SOUNDPAD", name));
+        if let Some(default_icon) = app.default_window_icon() {
+            let badged = build_live_badged_icon(default_icon);
+            let _ = win.set_icon(badged);
+        }
+    } else {
+        let _ = win.set_title("Vortex Soundpad — Desktop Audio Studio");
+        if let Some(default_icon) = app.default_window_icon() {
+            let _ = win.set_icon(default_icon.clone().to_owned());
+        }
+    }
+}
+
+#[tauri::command]
+pub fn list_running_audio_apps() -> AppResult<Vec<RunningAppInfo>> {
+    enumerate_running_apps()
+}
+
+#[tauri::command]
+pub fn start_app_audio_capture(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    pid: u32,
+    app_name: String,
+) -> AppResult<AppCaptureStatus> {
+    let status = state.engine.start_app_capture(pid, app_name.clone())?;
+    if status.active {
+        update_app_capture_window_indicator(&app, Some(&app_name));
+    }
+    Ok(status)
+}
+
+#[tauri::command]
+pub fn stop_app_audio_capture(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<AppCaptureStatus> {
+    let status = state.engine.stop_app_capture();
+    update_app_capture_window_indicator(&app, None);
+    Ok(status)
+}
+
+#[tauri::command]
+pub fn set_app_audio_capture_volume(
+    state: State<'_, AppState>,
+    volume: f32,
+) -> AppResult<AppCaptureStatus> {
+    Ok(state.engine.set_app_capture_volume(volume))
+}
+
+#[tauri::command]
+pub fn get_app_audio_capture_status(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<AppCaptureStatus> {
+    let status = state.engine.app_capture_status();
+    if !status.active {
+        update_app_capture_window_indicator(&app, None);
+    }
+    Ok(status)
 }
 
 // ---------------------------------------------------------------------------
@@ -426,14 +555,22 @@ pub fn preview_editor_timeline(
     state: State<'_, AppState>,
     sound_id: String,
     clips: Vec<TimelineClip>,
+    start_frame: Option<usize>,
 ) -> AppResult<PlaybackVoiceStatus> {
     let sound = state.db.get_sound(&sound_id)?;
-    let sr = state.engine.current_sample_rate();
-    let buffer = build_preview_buffer(Path::new(&sound.file_path), sr, &clips)?;
+    let timeline_sr = sound.sample_rate.max(44100);
+    let engine_sr = state.engine.current_sample_rate();
+    let buffer = build_preview_buffer(
+        Path::new(&sound.file_path),
+        timeline_sr,
+        engine_sr,
+        &clips,
+        start_frame.unwrap_or(0),
+    )?;
     state.engine.stop_all();
     let status = state
         .engine
-        .play_raw_samples(&format!("editor_preview_{sound_id}"), buffer, sr, 1.0, 1.0);
+        .play_raw_samples(&format!("editor_preview_{sound_id}"), buffer, engine_sr, 1.0, 1.0);
     Ok(status)
 }
 

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import {
+  AppCaptureStatus,
   NavigationTab,
   PlaybackVoiceStatus,
   SortMode,
@@ -25,6 +26,7 @@ interface SoundpadUIState {
   expandedCardIds: Record<string, boolean>;
   activeVoices: Record<string, PlaybackVoiceStatus>;
   activeOutputDevice: string;
+  appCaptureStatus: AppCaptureStatus;
   notifications: ToastNotification[];
 
   setActiveTab: (tab: NavigationTab, collectionId?: string | null) => void;
@@ -39,6 +41,7 @@ interface SoundpadUIState {
     voices: PlaybackVoiceStatus[],
     outputDevice: string
   ) => void;
+  setAppCaptureStatus: (status: AppCaptureStatus) => void;
   pushNotification: (
     n: Omit<ToastNotification, "id">
   ) => void;
@@ -57,6 +60,14 @@ export const useSoundpadStore = create<SoundpadUIState>((set) => ({
   expandedCardIds: {},
   activeVoices: {},
   activeOutputDevice: "CABLE Input (VB-Audio Virtual Cable)",
+  appCaptureStatus: {
+    active: false,
+    pid: null,
+    app_name: null,
+    volume: 1.0,
+    peak_level: 0,
+    error: null,
+  },
   notifications: [],
 
   setActiveTab: (tab, collectionId = null) =>
@@ -91,6 +102,8 @@ export const useSoundpadStore = create<SoundpadUIState>((set) => ({
     }
     set({ activeVoices: map, activeOutputDevice: outputDevice });
   },
+
+  setAppCaptureStatus: (appCaptureStatus) => set({ appCaptureStatus }),
 
   pushNotification: (n) => {
     const id = crypto.randomUUID();

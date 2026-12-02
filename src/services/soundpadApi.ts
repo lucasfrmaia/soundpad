@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
+  AppCaptureStatus,
   AppSettings,
   AudioDeviceInfo,
   CollectionRecord,
@@ -9,6 +10,7 @@ import {
   ExternalToolStatus,
   MediaMetadataPreview,
   PlaybackVoiceStatus,
+  RunningAppInfo,
   SoundRecord,
   TimelineClip,
   VbCableStatus,
@@ -41,6 +43,9 @@ const DEFAULT_SETTINGS: AppSettings = {
   output_device_name: null,
   monitor_device_name: null,
   enable_local_monitoring: true,
+  input_mic_device_name: null,
+  enable_mic_passthrough: true,
+  mic_volume: 1.0,
   master_volume: 1.0,
   allow_concurrent_playback: false,
   max_concurrent_voices: 8,
@@ -535,7 +540,8 @@ class LocalAudioRuntime {
 
   public async previewEditorClips(
     soundId: string,
-    clips: TimelineClip[]
+    clips: TimelineClip[],
+    startFrame = 0
   ): Promise<PlaybackVoiceStatus> {
     const sounds = this.getSounds();
     const sound = sounds.find((s) => s.id === soundId);
@@ -546,10 +552,17 @@ class LocalAudioRuntime {
     const ch1 = srcBuf.numberOfChannels > 1 ? srcBuf.getChannelData(1) : ch0;
 
     const { left, right } = assembleTimelineChannels(ch0, ch1, clips);
+    const safeStart = startFrame < left.length ? startFrame : 0;
+    const slicedLeft = left.subarray(safeStart);
+    const slicedRight = right.subarray(safeStart);
     const ctx = this.ensureContext();
-    const previewBuf = ctx.createBuffer(2, Math.max(1, left.length), srcBuf.sampleRate);
-    previewBuf.getChannelData(0).set(left);
-    previewBuf.getChannelData(1).set(right);
+    const previewBuf = ctx.createBuffer(
+      2,
+      Math.max(1, slicedLeft.length),
+      srcBuf.sampleRate
+    );
+    previewBuf.getChannelData(0).set(slicedLeft);
+    previewBuf.getChannelData(1).set(slicedRight);
 
     this.stopAll();
     const previewId = `editor_preview_${soundId}`;
@@ -1087,6 +1100,23 @@ export async function apiGetAudioDevices(): Promise<AudioDeviceInfo[]> {
   ];
 }
 
+export async function apiGetInputAudioDevices(): Promise<AudioDeviceInfo[]> {
+  if (isTauriRuntime()) {
+    return invoke<AudioDeviceInfo[]>("get_input_audio_devices");
+  }
+  return [
+    {
+      id: "Microfone (USB Audio)",
+      name: "Microfone (USB Audio)",
+      is_default: true,
+      is_vb_cable: false,
+      sample_rate: 48000,
+      channels: 1,
+      status: "ready",
+    },
+  ];
+}
+
 export async function apiGetVbCableStatus(): Promise<VbCableStatus> {
   if (isTauriRuntime()) {
     return invoke<VbCableStatus>("get_vb_cable_status");
@@ -1220,12 +1250,17 @@ export async function apiSplitEditorClips(
 
 export async function apiPreviewEditorTimeline(
   soundId: string,
-  clips: TimelineClip[]
+  clips: TimelineClip[],
+  startFrame = 0
 ): Promise<PlaybackVoiceStatus> {
   if (isTauriRuntime()) {
-    return invoke<PlaybackVoiceStatus>("preview_editor_timeline", { soundId, clips });
+    return invoke<PlaybackVoiceStatus>("preview_editor_timeline", {
+      soundId,
+      clips,
+      startFrame: Math.max(0, Math.round(startFrame)),
+    });
   }
-  return localRuntime.previewEditorClips(soundId, clips);
+  return localRuntime.previewEditorClips(soundId, clips, startFrame);
 }
 
 export async function apiExportEditorAudio(
@@ -1243,4 +1278,117 @@ export async function apiExportEditorAudio(
     });
   }
   return localRuntime.exportEditorClips(soundId, clips, replaceOriginal, newTitle);
+}
+
+// ---------------------------------------------------------------------------
+// Per-Application Audio-to-Microphone Capture API
+// ---------------------------------------------------------------------------
+
+let mockAppCapture: AppCaptureStatus = {
+  active: false,
+  pid: null,
+  app_name: null,
+  volume: 1.0,
+  peak_level: 0,
+  error: null,
+};
+
+export async function apiListRunningAudioApps(): Promise<RunningAppInfo[]> {
+  if (isTauriRuntime()) {
+    return invoke<RunningAppInfo[]>("list_running_audio_apps");
+  }
+  return [
+    {
+      pid: 10420,
+      name: "Google Chrome",
+      exe_name: "chrome.exe",
+      window_title: "YouTube — Google Chrome",
+      has_active_audio: true,
+    },
+    {
+      pid: 14812,
+      name: "Spotify",
+      exe_name: "Spotify.exe",
+      window_title: "Spotify Premium",
+      has_active_audio: true,
+    },
+    {
+      pid: 8920,
+      name: "Microsoft Edge",
+      exe_name: "msedge.exe",
+      window_title: "Microsoft Edge",
+      has_active_audio: false,
+    },
+    {
+      pid: 12104,
+      name: "VLC Media Player",
+      exe_name: "vlc.exe",
+      window_title: "VLC media player",
+      has_active_audio: false,
+    },
+  ];
+}
+
+export async function apiStartAppAudioCapture(
+  pid: number,
+  appName: string
+): Promise<AppCaptureStatus> {
+  if (isTauriRuntime()) {
+    return invoke<AppCaptureStatus>("start_app_audio_capture", {
+      pid,
+      appName,
+    });
+  }
+  mockAppCapture = {
+    active: true,
+    pid,
+    app_name: appName,
+    volume: mockAppCapture.volume,
+    peak_level: 0.42,
+    error: null,
+  };
+  return { ...mockAppCapture };
+}
+
+export async function apiStopAppAudioCapture(): Promise<AppCaptureStatus> {
+  if (isTauriRuntime()) {
+    return invoke<AppCaptureStatus>("stop_app_audio_capture");
+  }
+  mockAppCapture = {
+    active: false,
+    pid: null,
+    app_name: null,
+    volume: mockAppCapture.volume,
+    peak_level: 0,
+    error: null,
+  };
+  return { ...mockAppCapture };
+}
+
+export async function apiSetAppAudioCaptureVolume(
+  volume: number
+): Promise<AppCaptureStatus> {
+  if (isTauriRuntime()) {
+    return invoke<AppCaptureStatus>("set_app_audio_capture_volume", {
+      volume,
+    });
+  }
+  mockAppCapture = {
+    ...mockAppCapture,
+    volume: Math.max(0, Math.min(2, volume)),
+  };
+  return { ...mockAppCapture };
+}
+
+export async function apiGetAppAudioCaptureStatus(): Promise<AppCaptureStatus> {
+  if (isTauriRuntime()) {
+    return invoke<AppCaptureStatus>("get_app_audio_capture_status");
+  }
+  if (mockAppCapture.active) {
+    return {
+      ...mockAppCapture,
+      peak_level: 0.25 + Math.random() * 0.45,
+    };
+  }
+  return { ...mockAppCapture };
 }

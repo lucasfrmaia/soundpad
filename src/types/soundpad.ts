@@ -18,9 +18,27 @@ export type NavigationTab =
   | "favorites"
   | "recent"
   | "collection"
+  | "app_bridge"
   | "downloader"
   | "editor"
   | "settings";
+
+export interface RunningAppInfo {
+  pid: number;
+  name: string;
+  exe_name: string;
+  window_title: string;
+  has_active_audio: boolean;
+}
+
+export interface AppCaptureStatus {
+  active: boolean;
+  pid: number | null;
+  app_name: string | null;
+  volume: number;
+  peak_level: number;
+  error: string | null;
+}
 
 export interface SoundRecord {
   id: string;
@@ -63,6 +81,9 @@ export interface AppSettings {
   output_device_name: string | null;
   monitor_device_name: string | null;
   enable_local_monitoring: boolean;
+  input_mic_device_name?: string | null;
+  enable_mic_passthrough?: boolean;
+  mic_volume?: number;
   master_volume: number;
   allow_concurrent_playback: boolean;
   max_concurrent_voices: number;

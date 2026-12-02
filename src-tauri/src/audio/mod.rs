@@ -1,3 +1,4 @@
+pub mod app_capture;
 pub mod decoder;
 pub mod effects;
 pub mod engine;

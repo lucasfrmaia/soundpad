@@ -1,5 +1,13 @@
 use serde::{Deserialize, Serialize};
 
+fn default_true() -> bool {
+    true
+}
+
+fn default_mic_volume() -> f32 {
+    1.0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum ThemeMode {
@@ -28,6 +36,12 @@ pub struct AppSettings {
     pub output_device_name: Option<String>,
     pub monitor_device_name: Option<String>,
     pub enable_local_monitoring: bool,
+    #[serde(default)]
+    pub input_mic_device_name: Option<String>,
+    #[serde(default = "default_true")]
+    pub enable_mic_passthrough: bool,
+    #[serde(default = "default_mic_volume")]
+    pub mic_volume: f32,
     pub master_volume: f32,
     pub allow_concurrent_playback: bool,
     pub max_concurrent_voices: usize,
@@ -52,6 +66,9 @@ impl Default for AppSettings {
             output_device_name: None,
             monitor_device_name: None,
             enable_local_monitoring: true,
+            input_mic_device_name: None,
+            enable_mic_passthrough: true,
+            mic_volume: 1.0,
             master_volume: 1.0,
             allow_concurrent_playback: false,
             max_concurrent_voices: 8,

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Scissors,
   Trash2,
@@ -8,6 +8,7 @@ import {
   ZoomOut,
   Play,
   Square,
+  SkipBack,
   Save,
   CopyPlus,
   RotateCcw,
@@ -64,9 +65,46 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
   const [isExporting, setIsExporting] = useState(false);
   const [trackDropdownOpen, setTrackDropdownOpen] = useState(false);
 
+  const rafRef = useRef<number | null>(null);
+  const playbackTrackerRef = useRef<{
+    startFrame: number;
+    endFrame: number;
+    startedAtMs: number;
+    sampleRate: number;
+  } | null>(null);
+
   const activeSoundId = editingSoundId || sounds[0]?.id || null;
 
+  const stopPreviewPlayback = useCallback(async (stopEngine = true) => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    playbackTrackerRef.current = null;
+    setIsPreviewPlaying(false);
+    if (stopEngine) {
+      try {
+        await apiStopAllSounds();
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
+
+  // Ensure preview audio stops cleanly when leaving the Editor view
   useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+      }
+      if (playbackTrackerRef.current) {
+        apiStopAllSounds().catch(() => {});
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    stopPreviewPlayback(true);
     if (!activeSoundId) {
       setPayload(null);
       setClips([]);
@@ -83,7 +121,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
         setUndoStack([]);
         setRedoStack([]);
         setSelectedClipId(data.initial_clip.id);
-        setPlayheadFrame(Math.floor(data.total_frames * 0.35));
+        setPlayheadFrame(0);
         setNewAudioTitle(`${data.title} (Editado)`);
       })
       .catch((err) => {
@@ -106,6 +144,9 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
 
   const commitClipsChange = useCallback(
     (nextClips: TimelineClip[], actionFeedback?: string) => {
+      if (playbackTrackerRef.current) {
+        stopPreviewPlayback(true);
+      }
       setUndoStack((prev) => [...prev.slice(-29), clips]);
       setRedoStack([]);
       setClips(nextClips);
@@ -116,7 +157,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
         });
       }
     },
-    [clips, pushNotification]
+    [clips, pushNotification, stopPreviewPlayback]
   );
 
   const handleSplitAtPlayhead = useCallback(async () => {
@@ -181,44 +222,113 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
 
   const handleUndo = useCallback(() => {
     if (undoStack.length === 0) return;
+    if (playbackTrackerRef.current) stopPreviewPlayback(true);
     const previous = undoStack[undoStack.length - 1];
     setUndoStack((prev) => prev.slice(0, -1));
     setRedoStack((prev) => [...prev, clips]);
     setClips(previous);
     pushNotification({ type: "info", title: "Desfeito (Ctrl+Z)" });
-  }, [undoStack, clips, pushNotification]);
+  }, [undoStack, clips, pushNotification, stopPreviewPlayback]);
 
   const handleRedo = useCallback(() => {
     if (redoStack.length === 0) return;
+    if (playbackTrackerRef.current) stopPreviewPlayback(true);
     const next = redoStack[redoStack.length - 1];
     setRedoStack((prev) => prev.slice(0, -1));
     setUndoStack((prev) => [...prev, clips]);
     setClips(next);
     pushNotification({ type: "info", title: "Refeito (Ctrl+Y)" });
-  }, [redoStack, clips, pushNotification]);
+  }, [redoStack, clips, pushNotification, stopPreviewPlayback]);
+
+  const startPreviewFrom = useCallback(
+    async (requestedStartFrame: number) => {
+      if (!payload || clips.length === 0) return;
+
+      const totalEditedFrames = clips.reduce(
+        (max, c) =>
+          Math.max(
+            max,
+            c.timeline_start_frame + (c.source_end_frame - c.source_start_frame)
+          ),
+        0
+      );
+      if (totalEditedFrames <= 0) return;
+
+      // If playhead is at or near the end of the edited timeline, restart cleanly from 0:00
+      const startFrame =
+        requestedStartFrame >= totalEditedFrames - Math.floor(payload.sample_rate * 0.05)
+          ? 0
+          : Math.max(0, Math.round(requestedStartFrame));
+
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+
+      try {
+        setPlayheadFrame(startFrame);
+        setIsPreviewPlaying(true);
+        await apiPreviewEditorTimeline(payload.sound_id, clips, startFrame);
+
+        const startedAtMs = performance.now();
+        playbackTrackerRef.current = {
+          startFrame,
+          endFrame: totalEditedFrames,
+          startedAtMs,
+          sampleRate: payload.sample_rate,
+        };
+
+        const tick = (nowMs: number) => {
+          const tracker = playbackTrackerRef.current;
+          if (!tracker) return;
+          const elapsedSec = Math.max(0, (nowMs - tracker.startedAtMs) / 1000);
+          const nextFrame = Math.min(
+            tracker.endFrame,
+            tracker.startFrame + Math.round(elapsedSec * tracker.sampleRate)
+          );
+          setPlayheadFrame(nextFrame);
+
+          if (nextFrame >= tracker.endFrame) {
+            rafRef.current = null;
+            playbackTrackerRef.current = null;
+            setIsPreviewPlaying(false);
+            return;
+          }
+          rafRef.current = window.requestAnimationFrame(tick);
+        };
+
+        rafRef.current = window.requestAnimationFrame(tick);
+      } catch (err) {
+        playbackTrackerRef.current = null;
+        setIsPreviewPlaying(false);
+        pushNotification({
+          type: "error",
+          title: "Falha ao reproduzir prévia",
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+    [payload, clips, pushNotification]
+  );
 
   const handleTogglePreview = useCallback(async () => {
     if (!payload) return;
     if (isPreviewPlaying) {
-      await apiStopAllSounds();
-      setIsPreviewPlaying(false);
+      await stopPreviewPlayback(true);
       return;
     }
-    try {
-      setIsPreviewPlaying(true);
-      const status = await apiPreviewEditorTimeline(payload.sound_id, clips);
-      window.setTimeout(() => {
-        setIsPreviewPlaying(false);
-      }, Math.max(200, status.duration_ms));
-    } catch (err) {
-      setIsPreviewPlaying(false);
-      pushNotification({
-        type: "error",
-        title: "Falha ao reproduzir prévia",
-        message: err instanceof Error ? err.message : String(err),
-      });
-    }
-  }, [payload, isPreviewPlaying, clips, pushNotification]);
+    await startPreviewFrom(playheadFrame);
+  }, [payload, isPreviewPlaying, playheadFrame, stopPreviewPlayback, startPreviewFrom]);
+
+  const handleSeekFrame = useCallback(
+    (frame: number) => {
+      setPlayheadFrame(frame);
+      if (isPreviewPlaying) {
+        startPreviewFrom(frame);
+      }
+    },
+    [isPreviewPlaying, startPreviewFrom]
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -420,11 +530,22 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
         {/* Right: Editing Tool Strip */}
         <div className="flex items-center gap-1.5">
           <button
-            onClick={handleTogglePreview}
+            onClick={() => handleSeekFrame(0)}
             disabled={!payload}
+            title="Voltar ao início (0:00)"
+            aria-label="Voltar ao início"
+            className="w-8 h-8 rounded-lg bg-app-card hover:bg-app-hover disabled:opacity-35 border border-app-border flex items-center justify-center text-app-text transition-colors"
+          >
+            <SkipBack className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            onClick={handleTogglePreview}
+            disabled={!payload || clips.length === 0}
+            title="Tocar / Parar prévia a partir da agulha (Espaço)"
             className={`h-8 px-3.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
               isPreviewPlaying
-                ? "bg-red-500 text-white"
+                ? "bg-red-500 hover:bg-red-400 text-white shadow-lg shadow-red-500/20"
                 : "bg-app-accent hover:brightness-110 text-black shadow-lime"
             }`}
           >
@@ -436,7 +557,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
             ) : (
               <>
                 <Play className="w-3 h-3 fill-current" />
-                <span>Preview</span>
+                <span>Tocar</span>
               </>
             )}
           </button>
@@ -537,8 +658,9 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
             <div className="space-y-2">
               <div className="flex items-center justify-between text-[11px] text-app-muted px-1">
                 <span>
-                  Clique na onda para posicionar a agulha • Pressione{" "}
-                  <strong className="text-app-accent font-mono">S</strong> para cortar • Arraste os blocos para mover
+                  Clique na onda para posicionar/pular a agulha •{" "}
+                  <strong className="text-app-accent font-mono">Espaço</strong> para tocar/parar •{" "}
+                  <strong className="text-app-accent font-mono">S</strong> para cortar no ponto atual • Arraste os blocos para mover
                 </span>
                 <button
                   onClick={() => {
@@ -561,9 +683,10 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
                 clips={clips}
                 selectedClipId={selectedClipId}
                 playheadFrame={playheadFrame}
+                isPlaying={isPreviewPlaying}
                 zoomLevel={zoomLevel}
                 scrollOffsetPx={0}
-                onSeekFrame={setPlayheadFrame}
+                onSeekFrame={handleSeekFrame}
                 onSelectClip={setSelectedClipId}
                 onMoveClip={handleMoveClip}
               />

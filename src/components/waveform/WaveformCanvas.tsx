@@ -9,6 +9,7 @@ interface WaveformCanvasProps {
   clips: TimelineClip[];
   selectedClipId: string | null;
   playheadFrame: number;
+  isPlaying?: boolean;
   zoomLevel: number; // 1.0 to 8.0
   scrollOffsetPx: number;
   onSeekFrame: (frame: number) => void;
@@ -23,6 +24,7 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
   clips,
   selectedClipId,
   playheadFrame,
+  isPlaying = false,
   zoomLevel,
   onSeekFrame,
   onSelectClip,
@@ -123,8 +125,27 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
       ctx.fillText(label, x + 5, 19);
     }
 
-    // 4. Render Each Independent TimelineClip & Real Blue/Violet Amplitude Bars (Reference Image 2)
-    const barPitchPx = 7; // 4px bar width + 3px gap, matching Reference Image 2!
+    const playheadX = (playheadFrame / timelineTotalFrames) * virtualWidth;
+
+    // Auto-scroll horizontally when zoomed in during playback so playhead never runs off-screen
+    if (isPlaying && zoomLevel > 1.01) {
+      const viewLeft = container.scrollLeft;
+      const viewWidth = container.clientWidth;
+      if (playheadX > viewLeft + viewWidth * 0.85 || playheadX < viewLeft) {
+        container.scrollLeft = Math.max(0, playheadX - viewWidth * 0.25);
+      }
+    }
+
+    // Subtle played-region progress wash behind the waveform
+    if (playheadX > 1) {
+      ctx.fillStyle = isPlaying
+        ? "rgba(163, 230, 53, 0.045)"
+        : "rgba(163, 230, 53, 0.025)";
+      ctx.fillRect(0, waveAreaTop, playheadX, waveAreaHeight);
+    }
+
+    // 4. Render Each Independent TimelineClip & Live Progress Amplitude Bars
+    const barPitchPx = 7;
     const barWidth = 3.8;
 
     for (const clip of clips) {
@@ -182,19 +203,48 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
         const halfH = Math.max(3, clampedAmp * maxBarHalfHeight);
 
         const barX = startX + 4 + b * barPitchPx;
+        const barCenterX = barX + barWidth * 0.5;
         const barY = centerY - halfH;
         const barTotalH = halfH * 2;
 
-        // Electric Lime gradient waveform bars matching Soundpad Obsidian theme
+        const isActiveBar = isPlaying && Math.abs(barCenterX - playheadX) <= barPitchPx * 1.1;
+        const isPlayedBar = barCenterX <= playheadX;
+
+        if (isActiveBar) {
+          ctx.save();
+          ctx.shadowColor = "rgba(180, 248, 43, 0.9)";
+          ctx.shadowBlur = 12;
+          ctx.fillStyle = "#E4FF7A";
+          ctx.beginPath();
+          ctx.roundRect(barX - 0.4, barY - 2, barWidth + 0.8, barTotalH + 4, 999);
+          ctx.fill();
+          ctx.restore();
+          continue;
+        }
+
         const grad = ctx.createLinearGradient(barX, barY, barX, barY + barTotalH);
-        if (clampedAmp > 0.62) {
-          grad.addColorStop(0, "#B4F82B");
-          grad.addColorStop(0.5, "#A3E635");
-          grad.addColorStop(1, "#B4F82B");
+        if (isPlayedBar) {
+          // Already played: vibrant electric lime
+          if (clampedAmp > 0.6) {
+            grad.addColorStop(0, "#C7FF4D");
+            grad.addColorStop(0.5, "#B4F82B");
+            grad.addColorStop(1, "#C7FF4D");
+          } else {
+            grad.addColorStop(0, "#84CC16");
+            grad.addColorStop(0.5, "#A3E635");
+            grad.addColorStop(1, "#84CC16");
+          }
         } else {
-          grad.addColorStop(0, "#65A30D");
-          grad.addColorStop(0.5, "#84CC16");
-          grad.addColorStop(1, "#65A30D");
+          // Upcoming (not yet played): clean muted sage/slate-lime for strong playback contrast
+          if (clampedAmp > 0.6) {
+            grad.addColorStop(0, "#4B6334");
+            grad.addColorStop(0.5, "#5E7C41");
+            grad.addColorStop(1, "#4B6334");
+          } else {
+            grad.addColorStop(0, "#2E3A28");
+            grad.addColorStop(0.5, "#3E4E34");
+            grad.addColorStop(1, "#2E3A28");
+          }
         }
 
         ctx.fillStyle = grad;
@@ -204,17 +254,21 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
       }
     }
 
-    // 5. Render High-Contrast Playhead Cursor (Lime #A3E635)
-    const playheadX = (playheadFrame / timelineTotalFrames) * virtualWidth;
-    ctx.strokeStyle = "#A3E635";
-    ctx.lineWidth = 2;
+    // 5. Render High-Contrast Glowing Playhead Cursor
+    ctx.save();
+    if (isPlaying) {
+      ctx.shadowColor = "rgba(180, 248, 43, 0.85)";
+      ctx.shadowBlur = 12;
+    }
+    ctx.strokeStyle = isPlaying ? "#C7FF4D" : "#A3E635";
+    ctx.lineWidth = isPlaying ? 2.4 : 2;
     ctx.beginPath();
     ctx.moveTo(playheadX, 0);
     ctx.lineTo(playheadX, height);
     ctx.stroke();
 
     // Playhead Top Diamond Handle
-    ctx.fillStyle = "#A3E635";
+    ctx.fillStyle = isPlaying ? "#C7FF4D" : "#A3E635";
     ctx.beginPath();
     ctx.moveTo(playheadX - 6, 0);
     ctx.lineTo(playheadX + 6, 0);
@@ -223,6 +277,24 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
     ctx.lineTo(playheadX - 6, 10);
     ctx.closePath();
     ctx.fill();
+    ctx.restore();
+
+    // Live floating time pill next to playhead when playing
+    if (isPlaying) {
+      const liveTimeLabel = formatDuration((playheadFrame / sampleRate) * 1000, true);
+      ctx.font = "bold 10px 'JetBrains Mono', monospace";
+      const pillW = 46;
+      const pillH = 18;
+      const pillX =
+        playheadX + 10 + pillW < virtualWidth ? playheadX + 8 : playheadX - pillW - 8;
+      const pillY = rulerHeight + 6;
+      ctx.fillStyle = "#B4F82B";
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, pillW, pillH, 6);
+      ctx.fill();
+      ctx.fillStyle = "#090C05";
+      ctx.fillText(liveTimeLabel, pillX + 6, pillY + 12.5);
+    }
   }, [
     sampleRate,
     sourceTotalFrames,
@@ -231,6 +303,7 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
     clips,
     selectedClipId,
     playheadFrame,
+    isPlaying,
     zoomLevel,
   ]);
 

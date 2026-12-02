@@ -1,8 +1,9 @@
 import React, { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, AlertCircle, Info, X, Square } from "lucide-react";
+import { CheckCircle2, AlertCircle, Info, X, Square, Radio } from "lucide-react";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { OnboardingModal } from "@/components/audio/OnboardingModal";
+import { AppAudioBridgeView } from "@/features/bridge/AppAudioBridgeView";
 import { LibraryView } from "@/features/library/LibraryView";
 import { MediaDownloaderView } from "@/features/downloads/MediaDownloaderView";
 import { WaveformEditorView } from "@/features/editor/WaveformEditorView";
@@ -23,9 +24,9 @@ import {
   apiSaveCustomSoundOrder,
   apiSeedStarterAudioPack,
   apiStopAllSounds,
+  apiStopAppAudioCapture,
   apiStopSound,
   apiToggleFavorite,
-  apiTogglePauseSound,
   apiToggleSoundCollection,
   apiUpdateSettings,
   apiUpdateSoundGainAndSpeed,
@@ -42,6 +43,8 @@ export const App: React.FC = () => {
     activeTab,
     activeVoices,
     activeOutputDevice,
+    appCaptureStatus,
+    setAppCaptureStatus,
     notifications,
     dismissNotification,
     pushNotification,
@@ -63,6 +66,33 @@ export const App: React.FC = () => {
   });
 
   useEngineSyncAndShortcuts(settings, sounds);
+
+  // CRITICAL SAFETY: Immediately disable app-to-mic capture whenever leaving the App Mic tab
+  useEffect(() => {
+    if (activeTab !== "app_bridge" && appCaptureStatus.active) {
+      apiStopAppAudioCapture()
+        .then((stopped) => {
+          setAppCaptureStatus(stopped);
+          pushNotification({
+            type: "info",
+            title: "Transmissão de aplicativo encerrada",
+            message: "Desativada automaticamente ao sair da aba App Mic.",
+          });
+        })
+        .catch(() => {});
+    }
+  }, [activeTab, appCaptureStatus.active, setAppCaptureStatus, pushNotification]);
+
+  // Also ensure capture stops cleanly if window unloads/reloads
+  useEffect(() => {
+    const onUnload = () => {
+      if (useSoundpadStore.getState().appCaptureStatus.active) {
+        apiStopAppAudioCapture().catch(() => {});
+      }
+    };
+    window.addEventListener("beforeunload", onUnload);
+    return () => window.removeEventListener("beforeunload", onUnload);
+  }, []);
 
   useEffect(() => {
     const mode = settings?.theme || "dark";
@@ -157,7 +187,7 @@ export const App: React.FC = () => {
     try {
       const existingVoice = activeVoices[sound.id];
       if (existingVoice) {
-        await apiTogglePauseSound(sound.id);
+        await apiStopSound(sound.id);
       } else {
         await apiPlaySound(sound.id);
       }
@@ -283,9 +313,12 @@ export const App: React.FC = () => {
     start_with_windows: false,
     minimize_to_tray: false,
     language: "pt-BR",
-    output_device_name: "CABLE Input (VB-Audio Virtual Cable)",
+    output_device_name: null,
     monitor_device_name: null,
     enable_local_monitoring: true,
+    input_mic_device_name: null,
+    enable_mic_passthrough: true,
+    mic_volume: 1.0,
     master_volume: 1.0,
     allow_concurrent_playback: true,
     max_concurrent_voices: 8,
@@ -298,8 +331,8 @@ export const App: React.FC = () => {
   const showOnboarding =
     isTauriRuntime() && settings !== undefined && !settings.library_path;
   const outputLabel =
-    effectiveSettings.output_device_name ||
     activeOutputDevice ||
+    effectiveSettings.output_device_name ||
     "CABLE Input (VB-Audio Virtual Cable)";
   const isVbCable =
     outputLabel.toLowerCase().includes("cable") ||
@@ -338,20 +371,48 @@ export const App: React.FC = () => {
           </span>
         </div>
 
-        {activeVoiceCount > 0 && (
-          <button
-            type="button"
-            onClick={handleStopAll}
-            title={`Stop all (${effectiveSettings.stop_all_hotkey})`}
-            className="h-7 px-2.5 rounded-lg bg-red-500/12 hover:bg-red-500/20 border border-red-500/35 text-red-400 text-[11px] font-semibold flex items-center gap-1.5 transition-colors"
-          >
-            <Square className="w-2.5 h-2.5 fill-current" />
-            <span>Stop all ({activeVoiceCount})</span>
-            <kbd className="hidden sm:inline px-1 py-[1px] rounded bg-black/30 text-[9px] font-mono text-red-300">
-              {effectiveSettings.stop_all_hotkey}
-            </kbd>
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {appCaptureStatus.active && (
+            <button
+              type="button"
+              onClick={async () => {
+                const stopped = await apiStopAppAudioCapture();
+                setAppCaptureStatus(stopped);
+                pushNotification({
+                  type: "info",
+                  title: "Transmissão de aplicativo desativada",
+                });
+              }}
+              title="Clique para parar imediatamente a transmissão do aplicativo para o microfone"
+              className="h-7 px-2.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/50 text-red-400 text-[11px] font-bold flex items-center gap-1.5 shadow-[0_0_14px_rgba(239,68,68,0.2)] transition-colors"
+            >
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500" />
+              </span>
+              <Radio className="w-3 h-3" />
+              <span className="max-w-[160px] truncate">
+                AO VIVO: {appCaptureStatus.app_name}
+              </span>
+              <X className="w-3 h-3 opacity-80" />
+            </button>
+          )}
+
+          {activeVoiceCount > 0 && (
+            <button
+              type="button"
+              onClick={handleStopAll}
+              title={`Stop all (${effectiveSettings.stop_all_hotkey})`}
+              className="h-7 px-2.5 rounded-lg bg-red-500/12 hover:bg-red-500/20 border border-red-500/35 text-red-400 text-[11px] font-semibold flex items-center gap-1.5 transition-colors"
+            >
+              <Square className="w-2.5 h-2.5 fill-current" />
+              <span>Stop all ({activeVoiceCount})</span>
+              <kbd className="hidden sm:inline px-1 py-[1px] rounded bg-black/30 text-[9px] font-mono text-red-300">
+                {effectiveSettings.stop_all_hotkey}
+              </kbd>
+            </button>
+          )}
+        </div>
       </header>
 
       {/* Main Workspace: Sidebar + Content */}
@@ -370,7 +431,14 @@ export const App: React.FC = () => {
           key={activeTab}
           className="view-enter flex-1 flex min-w-0 min-h-0 overflow-hidden bg-app-bg"
         >
-          {activeTab === "downloader" ? (
+          {activeTab === "app_bridge" ? (
+            <AppAudioBridgeView
+              settings={effectiveSettings}
+              outputDeviceName={outputLabel}
+              isVbCableActive={isVbCable}
+              onUpdateSettings={handleUpdateSettings}
+            />
+          ) : activeTab === "downloader" ? (
             <MediaDownloaderView
               onSoundImported={() => {
                 queryClient.invalidateQueries({ queryKey: ["sounds"] });

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use hound::{SampleFormat, WavSpec, WavWriter};
 use serde::{Deserialize, Serialize};
 
-use crate::audio::decoder::{compute_waveform_peaks, decode_audio_file};
+use crate::audio::decoder::{compute_waveform_peaks, decode_audio_file, resample_stereo_linear};
 use crate::database::{Database, SoundRecord, WaveformCacheRecord};
 use crate::errors::{AppError, AppResult};
 use crate::library::{import_or_update_single_file, resolve_non_conflicting_path, sanitize_filename};
@@ -350,12 +350,27 @@ fn write_stereo_wav_or_transcode(
 
 pub fn build_preview_buffer(
     file_path: &Path,
-    sample_rate: u32,
+    timeline_sample_rate: u32,
+    engine_sample_rate: u32,
     clips: &[TimelineClip],
+    start_frame: usize,
 ) -> AppResult<Arc<Vec<f32>>> {
-    let decoded = decode_audio_file(file_path, sample_rate)?;
+    // Decode at the exact timeline sample rate so clip frame indices align 100% accurately
+    let decoded = decode_audio_file(file_path, timeline_sample_rate.max(44100))?;
     let assembled = assemble_timeline_stereo(&decoded.samples, clips);
-    Ok(Arc::new(assembled))
+    let total_frames = assembled.len() / 2;
+    let clamped_start = if start_frame < total_frames {
+        start_frame
+    } else {
+        0
+    };
+    let sliced = &assembled[(clamped_start * 2)..];
+    let final_samples = if timeline_sample_rate != engine_sample_rate && !sliced.is_empty() {
+        resample_stereo_linear(sliced, timeline_sample_rate, engine_sample_rate)
+    } else {
+        sliced.to_vec()
+    };
+    Ok(Arc::new(final_samples))
 }
 
 #[cfg(test)]

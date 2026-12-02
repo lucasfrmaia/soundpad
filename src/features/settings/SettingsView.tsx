@@ -15,10 +15,12 @@ import {
   Volume2,
   Gauge,
   Check,
+  Mic,
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   apiGetAudioDevices,
+  apiGetInputAudioDevices,
   apiGetVbCableStatus,
   apiSelectOrChangeLibraryFolder,
   isTauriRuntime,
@@ -44,6 +46,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onLibraryFolderChanged,
 }) => {
   const [devices, setDevices] = useState<AudioDeviceInfo[]>([]);
+  const [inputDevices, setInputDevices] = useState<AudioDeviceInfo[]>([]);
   const [vbStatus, setVbStatus] = useState<VbCableStatus | null>(null);
   const [folderInput, setFolderInput] = useState(settings.library_path || "");
   const [pendingFolderMigration, setPendingFolderMigration] = useState<
@@ -55,11 +58,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const refreshDevices = async () => {
     try {
-      const [devList, vb] = await Promise.all([
+      const [devList, inList, vb] = await Promise.all([
         apiGetAudioDevices(),
+        apiGetInputAudioDevices(),
         apiGetVbCableStatus(),
       ]);
       setDevices(devList);
+      setInputDevices(inList.filter((d) => !d.is_vb_cable));
       setVbStatus(vb);
     } catch {
       // ignore
@@ -178,27 +183,45 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           {vbStatus && (
             <div
-              className={`p-3.5 rounded-xl border flex items-start gap-3 text-xs ${
+              className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs ${
                 vbStatus.detected
                   ? "bg-app-accent/10 border-app-accent/35 text-app-text"
                   : "bg-amber-500/10 border-amber-500/35 text-amber-200"
               }`}
             >
-              {vbStatus.detected ? (
-                <CheckCircle2 className="w-4 h-4 text-app-accent shrink-0 mt-0.5" />
-              ) : (
-                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              )}
-              <div>
-                <div className="font-bold">
-                  {vbStatus.detected
-                    ? "VB-CABLE (CABLE Input) Detectado"
-                    : "Driver VB-CABLE Não Encontrado"}
+              <div className="flex items-start gap-3 flex-1 min-w-[240px]">
+                {vbStatus.detected ? (
+                  <CheckCircle2 className="w-4 h-4 text-app-accent shrink-0 mt-0.5" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                )}
+                <div>
+                  <div className="font-bold">
+                    {vbStatus.detected
+                      ? "VB-CABLE (CABLE Input) Detectado"
+                      : "Driver VB-CABLE Não Encontrado"}
+                  </div>
+                  <p className="text-app-muted mt-0.5 leading-relaxed">
+                    {vbStatus.diagnostic_message}
+                  </p>
                 </div>
-                <p className="text-app-muted mt-0.5 leading-relaxed">
-                  {vbStatus.diagnostic_message}
-                </p>
               </div>
+              {vbStatus.detected &&
+                vbStatus.cable_input_device &&
+                settings.output_device_name !== vbStatus.cable_input_device.name && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateSettings({
+                        ...settings,
+                        output_device_name: vbStatus.cable_input_device!.name,
+                      })
+                    }
+                    className="h-8 px-3.5 rounded-lg bg-app-accent-bright text-[#090c05] font-extrabold text-xs shrink-0 shadow-lime"
+                  >
+                    Ativar VB-CABLE Agora
+                  </button>
+                )}
             </div>
           )}
 
@@ -259,40 +282,188 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <label htmlFor="master-volume" className="text-xs font-semibold text-app-text flex items-center gap-2"><Volume2 className="w-4 h-4 text-app-accent" />Volume geral</label>
               <span className="text-xs font-mono font-semibold text-app-accent tabular-nums">{Math.round(Math.min(2, settings.master_volume) * 100)}%</span>
             </div>
-            <input id="master-volume" className="soundpad-slider" style={{ "--slider-pct": `${(Math.min(2, settings.master_volume) / 2) * 100}%` } as React.CSSProperties} type="range" min={0} max={2} step={0.02} value={Math.min(2, settings.master_volume)} onChange={e => onUpdateSettings({ ...settings, master_volume: Number(e.target.value) })} aria-valuetext={Math.round(Math.min(2, settings.master_volume) * 100) + "%"} />
-            <div className="flex justify-between text-[10px] font-mono text-app-subtle mt-1"><span>0%</span><span>200%</span></div>
+            <input id="master-volume" className="soundpad-slider" style={{ "--slider-pct": `${(Math.round(Math.min(2, settings.master_volume) * 100) / 200) * 100}%` } as React.CSSProperties} type="range" min={0} max={200} step={1} value={Math.round(Math.min(2, settings.master_volume) * 100)} onChange={e => onUpdateSettings({ ...settings, master_volume: Number(e.target.value) / 100 })} aria-valuetext={Math.round(Math.min(2, settings.master_volume) * 100) + "%"} />
+            <div className="flex justify-between text-[10px] font-mono text-app-subtle mt-1"><span>0%</span><span>100%</span><span>200%</span></div>
+          </div>
+
+          {/* Physical Microphone Passthrough into VB-CABLE */}
+          <div className="pt-3 border-t border-app-border space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Mic className="w-4 h-4 text-app-accent" />
+                <div>
+                  <div className="text-xs font-bold text-app-text">
+                    Mixar seu Microfone Físico no VB-CABLE (Sua Voz + Soundpad)
+                  </div>
+                  <div className="text-[11px] text-app-muted">
+                    Envia sua voz junto com os sons do Soundpad para o CABLE Output (sem eco nos seus fones)
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSettings({
+                    ...settings,
+                    enable_mic_passthrough: !(settings.enable_mic_passthrough ?? true),
+                  })
+                }
+                className={`h-8 px-3.5 rounded-lg text-xs font-bold border transition-all ${
+                  (settings.enable_mic_passthrough ?? true)
+                    ? "bg-app-accent text-black border-app-accent shadow-lime"
+                    : "bg-app-card text-app-muted border-app-border"
+                }`}
+              >
+                {(settings.enable_mic_passthrough ?? true) ? "Microfone Ativo" : "Desativado"}
+              </button>
+            </div>
+
+            {(settings.enable_mic_passthrough ?? true) && (
+              <div className="space-y-3 pl-1">
+                {inputDevices.length > 0 && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    {inputDevices.map((mic) => {
+                      const selected =
+                        settings.input_mic_device_name === mic.name ||
+                        (!settings.input_mic_device_name && mic.is_default);
+                      return (
+                        <button
+                          key={mic.id}
+                          type="button"
+                          onClick={() =>
+                            onUpdateSettings({
+                              ...settings,
+                              input_mic_device_name: mic.name,
+                            })
+                          }
+                          className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
+                            selected
+                              ? "bg-app-card border-app-accent"
+                              : "bg-app-inset border-app-border hover:border-app-border-strong"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-app-text truncate">
+                              {mic.name}
+                            </div>
+                            <span className="text-[10px] font-mono text-app-subtle block mt-0.5">
+                              {mic.sample_rate} Hz • {mic.channels} ch
+                            </span>
+                          </div>
+                          {selected && (
+                            <div className="w-5 h-5 rounded-full bg-app-accent text-black flex items-center justify-center shrink-0">
+                              <Check className="w-3 h-3 stroke-[3]" />
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div>
+                  <div className="flex items-center justify-between gap-4 mb-1">
+                    <span className="text-[11px] font-semibold text-app-muted">Volume do seu Microfone</span>
+                    <span className="text-xs font-mono font-semibold text-app-accent tabular-nums">
+                      {Math.round(Math.min(2, settings.mic_volume ?? 1.0) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    className="soundpad-slider"
+                    style={{ "--slider-pct": `${(Math.round(Math.min(2, settings.mic_volume ?? 1.0) * 100) / 200) * 100}%` } as React.CSSProperties}
+                    type="range"
+                    min={0}
+                    max={200}
+                    step={1}
+                    value={Math.round(Math.min(2, settings.mic_volume ?? 1.0) * 100)}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        ...settings,
+                        mic_volume: Number(e.target.value) / 100,
+                      })
+                    }
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Local Monitoring Switch & Endpoint */}
-          <div className="pt-3 border-t border-app-border flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <Headphones className="w-4 h-4 text-app-accent" />
-              <div>
-                <div className="text-xs font-bold text-app-text">
-                  Monitoramento Local (Escutar nos seus fones)
-                </div>
-                <div className="text-[11px] text-app-muted">
-                  Duplica o sinal pós-limiter para seus fones sem causar loop no microfone
+          <div className="pt-3 border-t border-app-border space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Headphones className="w-4 h-4 text-app-accent" />
+                <div>
+                  <div className="text-xs font-bold text-app-text">
+                    Monitoramento Local (Escutar nos seus fones)
+                  </div>
+                  <div className="text-[11px] text-app-muted">
+                    Duplica apenas os sons do Soundpad para seus fones sem causar loop no microfone
+                  </div>
                 </div>
               </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSettings({
+                    ...settings,
+                    enable_local_monitoring: !settings.enable_local_monitoring,
+                  })
+                }
+                className={`h-8 px-3.5 rounded-lg text-xs font-bold border transition-all ${
+                  settings.enable_local_monitoring
+                    ? "bg-app-accent text-black border-app-accent shadow-lime"
+                    : "bg-app-card text-app-muted border-app-border"
+                }`}
+              >
+                {settings.enable_local_monitoring ? "Monitoramento Ativo" : "Desativado"}
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                onUpdateSettings({
-                  ...settings,
-                  enable_local_monitoring: !settings.enable_local_monitoring,
-                })
-              }
-              className={`h-8 px-3.5 rounded-lg text-xs font-bold border transition-all ${
-                settings.enable_local_monitoring
-                  ? "bg-app-accent text-black border-app-accent shadow-lime"
-                  : "bg-app-card text-app-muted border-app-border"
-              }`}
-            >
-              {settings.enable_local_monitoring ? "Monitoramento Ativo" : "Desativado"}
-            </button>
+            {settings.enable_local_monitoring && devices.filter((d) => !d.is_vb_cable).length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pl-1">
+                {devices
+                  .filter((d) => !d.is_vb_cable)
+                  .map((d) => {
+                    const selected =
+                      settings.monitor_device_name === d.name ||
+                      (!settings.monitor_device_name && d.is_default);
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateSettings({
+                            ...settings,
+                            monitor_device_name: d.name,
+                          })
+                        }
+                        className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
+                          selected
+                            ? "bg-app-card border-app-accent"
+                            : "bg-app-inset border-app-border hover:border-app-border-strong"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-app-text truncate">
+                            {d.name}
+                          </div>
+                          <span className="text-[10px] font-mono text-app-subtle block mt-0.5">
+                            {d.sample_rate} Hz • {d.channels} Canais
+                          </span>
+                        </div>
+                        {selected && (
+                          <div className="w-5 h-5 rounded-full bg-app-accent text-black flex items-center justify-center shrink-0">
+                            <Check className="w-3 h-3 stroke-[3]" />
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+              </div>
+            )}
           </div>
         </section>
 

@@ -1,16 +1,22 @@
 use std::collections::VecDeque;
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::thread;
 use crossbeam_channel::{unbounded, Sender};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
+use crate::audio::app_capture::{AppAudioCapture, AppCaptureStatus};
 use crate::audio::decoder::AudioBufferCache;
 use crate::audio::effects::wsola_time_stretch_stereo;
 use crate::audio::mixer::AudioMixer;
-use crate::audio::output::{build_monitor_stream, build_primary_stream, find_output_device_by_name};
+use crate::audio::output::{
+    build_mic_input_stream, build_monitor_stream, build_primary_stream, find_input_mic_device,
+    find_monitor_output_device, find_primary_output_device,
+};
 use crate::audio::playback::{ActiveVoice, PlaybackVoiceStatus};
+use crate::devices::is_vb_cable_device_name;
 use crate::errors::AppResult;
 use crate::settings::AppSettings;
 
@@ -19,6 +25,8 @@ pub enum OutputThreadCommand {
         primary_device: Option<String>,
         monitor_device: Option<String>,
         enable_monitoring: bool,
+        input_mic_device: Option<String>,
+        enable_mic_passthrough: bool,
     },
 }
 
@@ -36,6 +44,9 @@ pub struct AudioEngine {
     cmd_tx: Sender<OutputThreadCommand>,
     sample_rate: Arc<Mutex<u32>>,
     active_device_label: Arc<Mutex<String>>,
+    mic_gain_bits: Arc<AtomicU32>,
+    app_capture_queue: Arc<Mutex<VecDeque<f32>>>,
+    app_capture: AppAudioCapture,
 }
 
 impl AudioEngine {
@@ -45,69 +56,164 @@ impl AudioEngine {
             let mut m = mixer.lock();
             m.master_volume = initial_settings.master_volume.clamp(0.0, 2.0);
             m.allow_concurrent = initial_settings.allow_concurrent_playback;
-            m.max_voices = initial_settings.max_concurrent_voices;
+            m.max_voices = initial_settings.max_concurrent_voices.max(1);
             m.clipping_policy = initial_settings.clipping_policy.clone();
         }
 
         let cache = Arc::new(AudioBufferCache::new(64));
         let sample_rate = Arc::new(Mutex::new(48000u32));
-        let active_device_label = Arc::new(Mutex::new("Dispositivo Padrão".to_string()));
+        let active_device_label = Arc::new(Mutex::new("Inicializando áudio...".to_string()));
+        let mic_gain_bits = Arc::new(AtomicU32::new(
+            initial_settings.mic_volume.clamp(0.0, 2.0).to_bits(),
+        ));
+        let app_capture_queue = Arc::new(Mutex::new(VecDeque::<f32>::with_capacity(24000)));
+        let app_capture = AppAudioCapture::new();
+        let app_gain_thread = app_capture.gain_bits();
+        let app_queue_thread = app_capture_queue.clone();
         let (cmd_tx, cmd_rx) = unbounded::<OutputThreadCommand>();
 
         let mixer_thread = mixer.clone();
         let sr_thread = sample_rate.clone();
         let label_thread = active_device_label.clone();
+        let mic_gain_thread = mic_gain_bits.clone();
 
         let init_primary = initial_settings.output_device_name.clone();
         let init_monitor = initial_settings.monitor_device_name.clone();
         let init_mon_enabled = initial_settings.enable_local_monitoring;
+        let init_mic_device = initial_settings.input_mic_device_name.clone();
+        let init_mic_enabled = initial_settings.enable_mic_passthrough;
 
         thread::Builder::new()
             .name("vortex-audio-hardware".into())
             .spawn(move || {
-                let monitor_queue = Arc::new(Mutex::new(VecDeque::<f32>::with_capacity(96000)));
+                let monitor_queue = Arc::new(Mutex::new(VecDeque::<f32>::with_capacity(48000)));
+                let mic_queue = Arc::new(Mutex::new(VecDeque::<f32>::with_capacity(24000)));
                 let mut _primary_stream = None;
                 let mut _monitor_stream = None;
+                let mut _mic_stream = None;
 
-                let mut configure_streams =
-                    |prim_name: Option<String>, mon_name: Option<String>, mon_enabled: bool| {
-                        _primary_stream = None;
-                        _monitor_stream = None;
+                let mut configure_streams = |prim_name: Option<String>,
+                                             mon_name: Option<String>,
+                                             mon_enabled: bool,
+                                             mic_name: Option<String>,
+                                             mic_enabled: bool| {
+                    _primary_stream = None;
+                    _monitor_stream = None;
+                    _mic_stream = None;
+                    monitor_queue.lock().clear();
+                    mic_queue.lock().clear();
 
-                        if let Ok((prim_dev, resolved_name)) =
-                            find_output_device_by_name(prim_name.as_deref())
-                        {
-                            let mon_q = if mon_enabled {
+                    match find_primary_output_device(prim_name.as_deref()) {
+                        Ok((prim_dev, resolved_name)) => {
+                            let is_vb_cable = is_vb_cable_device_name(&resolved_name);
+
+                            // Only allocate monitor queue if a distinct monitor device actually exists
+                            let mon_target = if mon_enabled {
+                                find_monitor_output_device(mon_name.as_deref(), &resolved_name)
+                            } else {
+                                None
+                            };
+
+                            // Only enable live physical mic passthrough when routing into VB-CABLE
+                            // (prevents speaker feedback loop when playing directly to headphones!)
+                            let mic_target = if mic_enabled && is_vb_cable {
+                                find_input_mic_device(mic_name.as_deref())
+                            } else {
+                                None
+                            };
+
+                            let mon_q = if mon_target.is_some() {
                                 Some(monitor_queue.clone())
                             } else {
                                 None
                             };
-                            if let Ok((stream, sr)) =
-                                build_primary_stream(&prim_dev, mixer_thread.clone(), mon_q)
-                            {
-                                *sr_thread.lock() = sr;
-                                *label_thread.lock() = resolved_name.clone();
-                                _primary_stream = Some(stream);
+                            let mic_q = if mic_target.is_some() {
+                                Some(mic_queue.clone())
+                            } else {
+                                None
+                            };
+                            // Only route captured app audio when primary output IS VB-CABLE
+                            // (prevents feedback/double-audio if headphones are selected as primary)
+                            let app_q = if is_vb_cable {
+                                Some(app_queue_thread.clone())
+                            } else {
+                                None
+                            };
 
-                                if mon_enabled {
-                                    if let Ok((mon_dev, mon_resolved)) =
-                                        find_output_device_by_name(mon_name.as_deref())
-                                    {
-                                        // Avoid feedback loop if monitor and primary are identical
-                                        if mon_resolved != resolved_name {
-                                            if let Ok(m_stream) =
-                                                build_monitor_stream(&mon_dev, monitor_queue.clone())
-                                            {
+                            match build_primary_stream(
+                                &prim_dev,
+                                mixer_thread.clone(),
+                                mon_q,
+                                mic_q,
+                                mic_gain_thread.clone(),
+                                app_q,
+                                app_gain_thread.clone(),
+                            ) {
+                                Ok((stream, sr)) => {
+                                    *sr_thread.lock() = sr;
+                                    *label_thread.lock() = resolved_name.clone();
+                                    _primary_stream = Some(stream);
+
+                                    if let Some((mon_dev, mon_resolved)) = mon_target {
+                                        match build_monitor_stream(
+                                            &mon_dev,
+                                            monitor_queue.clone(),
+                                            sr,
+                                        ) {
+                                            Ok(m_stream) => {
                                                 _monitor_stream = Some(m_stream);
+                                            }
+                                            Err(err) => {
+                                                eprintln!(
+                                                    "[Vortex Audio] Falha ao iniciar monitoramento em '{}': {}",
+                                                    mon_resolved, err
+                                                );
+                                            }
+                                        }
+                                    }
+
+                                    if let Some((mic_dev, mic_resolved)) = mic_target {
+                                        match build_mic_input_stream(
+                                            &mic_dev,
+                                            mic_queue.clone(),
+                                            sr,
+                                        ) {
+                                            Ok(in_stream) => {
+                                                _mic_stream = Some(in_stream);
+                                            }
+                                            Err(err) => {
+                                                eprintln!(
+                                                    "[Vortex Audio] Falha ao iniciar captura do microfone '{}': {}",
+                                                    mic_resolved, err
+                                                );
                                             }
                                         }
                                     }
                                 }
+                                Err(err) => {
+                                    eprintln!(
+                                        "[Vortex Audio] Falha ao abrir saída principal '{}': {}",
+                                        resolved_name, err
+                                    );
+                                    *label_thread.lock() =
+                                        format!("Erro em {} ({})", resolved_name, err);
+                                }
                             }
                         }
-                    };
+                        Err(err) => {
+                            eprintln!("[Vortex Audio] Nenhum dispositivo de saída: {}", err);
+                            *label_thread.lock() = "Sem dispositivo de saída".to_string();
+                        }
+                    }
+                };
 
-                configure_streams(init_primary, init_monitor, init_mon_enabled);
+                configure_streams(
+                    init_primary,
+                    init_monitor,
+                    init_mon_enabled,
+                    init_mic_device,
+                    init_mic_enabled,
+                );
 
                 while let Ok(cmd) = cmd_rx.recv() {
                     match cmd {
@@ -115,8 +221,16 @@ impl AudioEngine {
                             primary_device,
                             monitor_device,
                             enable_monitoring,
+                            input_mic_device,
+                            enable_mic_passthrough,
                         } => {
-                            configure_streams(primary_device, monitor_device, enable_monitoring);
+                            configure_streams(
+                                primary_device,
+                                monitor_device,
+                                enable_monitoring,
+                                input_mic_device,
+                                enable_mic_passthrough,
+                            );
                         }
                     }
                 }
@@ -129,7 +243,30 @@ impl AudioEngine {
             cmd_tx,
             sample_rate,
             active_device_label,
+            mic_gain_bits,
+            app_capture_queue,
+            app_capture,
         }
+    }
+
+    pub fn start_app_capture(&self, pid: u32, app_name: String) -> AppResult<AppCaptureStatus> {
+        let sr = *self.sample_rate.lock();
+        self.app_capture
+            .start(pid, app_name, sr, self.app_capture_queue.clone())
+    }
+
+    pub fn stop_app_capture(&self) -> AppCaptureStatus {
+        self.app_capture.stop(&self.app_capture_queue);
+        self.app_capture.status()
+    }
+
+    pub fn set_app_capture_volume(&self, volume: f32) -> AppCaptureStatus {
+        self.app_capture.set_volume(volume);
+        self.app_capture.status()
+    }
+
+    pub fn app_capture_status(&self) -> AppCaptureStatus {
+        self.app_capture.status()
     }
 
     pub fn play_sound(
@@ -216,10 +353,16 @@ impl AudioEngine {
             m.max_voices = settings.max_concurrent_voices.max(1);
             m.clipping_policy = settings.clipping_policy.clone();
         }
+        self.mic_gain_bits.store(
+            settings.mic_volume.clamp(0.0, 2.0).to_bits(),
+            Ordering::Relaxed,
+        );
         let _ = self.cmd_tx.send(OutputThreadCommand::Reconfigure {
             primary_device: settings.output_device_name.clone(),
             monitor_device: settings.monitor_device_name.clone(),
             enable_monitoring: settings.enable_local_monitoring,
+            input_mic_device: settings.input_mic_device_name.clone(),
+            enable_mic_passthrough: settings.enable_mic_passthrough,
         });
     }
 

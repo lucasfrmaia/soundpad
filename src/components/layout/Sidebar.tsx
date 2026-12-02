@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import {
   Mic,
+  Radio,
   Clapperboard,
   Scissors,
   Clock,
@@ -36,6 +37,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const {
     activeTab,
     selectedCollectionId,
+    appCaptureStatus,
     setActiveTab,
     pushNotification,
   } = useSoundpadStore();
@@ -86,13 +88,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: "Sounds",
       icon: Mic,
       active: isSoundsSection,
+      isLiveBadge: false,
       onClick: () => setActiveTab("all_sounds"),
+    },
+    {
+      id: "app_bridge",
+      label: "App Mic",
+      icon: Radio,
+      active: activeTab === "app_bridge",
+      isLiveBadge: appCaptureStatus.active,
+      onClick: () => setActiveTab("app_bridge"),
     },
     {
       id: "media",
       label: "Media",
       icon: Clapperboard,
       active: activeTab === "downloader",
+      isLiveBadge: false,
       onClick: () => setActiveTab("downloader"),
     },
     {
@@ -100,6 +112,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: "Audio",
       icon: Scissors,
       active: activeTab === "editor",
+      isLiveBadge: false,
       onClick: () => setActiveTab("editor"),
     },
     {
@@ -107,6 +120,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: "Recent",
       icon: Clock,
       active: activeTab === "recent",
+      isLiveBadge: false,
       onClick: () => setActiveTab("recent"),
     },
   ];
@@ -131,18 +145,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 key={item.id}
                 type="button"
                 onClick={item.onClick}
-                title={item.label}
+                title={
+                  item.isLiveBadge && appCaptureStatus.app_name
+                    ? `AO VIVO no Microfone: ${appCaptureStatus.app_name}`
+                    : item.label
+                }
                 aria-current={isHighlighted ? "page" : undefined}
-                className={`w-[50px] py-2 rounded-xl flex flex-col items-center justify-center gap-1 border transition-all ${
-                  isHighlighted
-                    ? "bg-app-accent/12 border-app-accent/40 text-app-accent shadow-[0_0_16px_rgba(163,230,53,0.12)]"
-                    : "bg-transparent border-transparent text-app-subtle hover:text-app-text hover:bg-app-hover/60"
+                className={`relative w-[50px] py-2 rounded-xl flex flex-col items-center justify-center gap-1 border transition-all ${
+                  item.isLiveBadge
+                    ? "bg-red-500/15 border-red-500/65 text-red-400 shadow-[0_0_18px_rgba(239,68,68,0.28)]"
+                    : isHighlighted
+                      ? "bg-app-accent/12 border-app-accent/40 text-app-accent shadow-[0_0_16px_rgba(163,230,53,0.12)]"
+                      : "bg-transparent border-transparent text-app-subtle hover:text-app-text hover:bg-app-hover/60"
                 }`}
               >
-                <Icon className="w-[18px] h-[18px]" strokeWidth={isHighlighted ? 2.2 : 1.8} />
+                {item.isLiveBadge && (
+                  <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-80" />
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500 border border-app-rail" />
+                  </span>
+                )}
+                <Icon
+                  className="w-[18px] h-[18px]"
+                  strokeWidth={isHighlighted || item.isLiveBadge ? 2.2 : 1.8}
+                />
                 <span
                   className={`text-[10px] leading-none font-medium tracking-tight ${
-                    isHighlighted ? "text-app-accent font-semibold" : ""
+                    item.isLiveBadge
+                      ? "text-red-400 font-bold"
+                      : isHighlighted
+                        ? "text-app-accent font-semibold"
+                        : ""
                   }`}
                 >
                   {item.label}

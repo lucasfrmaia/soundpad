@@ -84,7 +84,13 @@ pub fn run() {
             commands::stop_all_sounds,
             commands::get_playback_snapshot,
             commands::get_audio_devices,
+            commands::get_input_audio_devices,
             commands::get_vb_cable_status,
+            commands::list_running_audio_apps,
+            commands::start_app_audio_capture,
+            commands::stop_app_audio_capture,
+            commands::set_app_audio_capture_volume,
+            commands::get_app_audio_capture_status,
             commands::check_external_tools,
             commands::probe_media_url,
             commands::start_media_download,
@@ -95,6 +101,13 @@ pub fn run() {
             commands::preview_editor_timeline,
             commands::export_editor_audio,
         ])
-        .run(tauri::generate_context!())
-        .expect("Erro ao executar aplicação Tauri Vortex Soundpad");
+        .build(tauri::generate_context!())
+        .expect("Erro ao inicializar aplicação Tauri Vortex Soundpad")
+        .run(|app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app_handle.try_state::<AppState>() {
+                    let _ = state.engine.stop_app_capture();
+                }
+            }
+        });
 }
