@@ -38,6 +38,7 @@ interface SoundpadUIState {
   openInEditor: (soundId: string) => void;
   setSelectedSoundId: (id: string | null) => void;
   toggleCardControls: (soundId: string) => void;
+  collapseOtherCards: (keepSoundId?: string | null) => void;
   setEngineSnapshot: (
     voices: PlaybackVoiceStatus[],
     outputDevice: string
@@ -97,6 +98,17 @@ export const useSoundpadStore = create<SoundpadUIState>((set) => ({
         [soundId]: !state.expandedCardIds[soundId],
       },
     })),
+
+  collapseOtherCards: (keepSoundId = null) =>
+    set((state) => {
+      if (keepSoundId && state.expandedCardIds[keepSoundId]) {
+        return { expandedCardIds: { [keepSoundId]: true } };
+      }
+      if (Object.keys(state.expandedCardIds).length === 0) {
+        return state;
+      }
+      return { expandedCardIds: {} };
+    }),
 
   setEngineSnapshot: (voices, outputDevice) => {
     const map: Record<string, PlaybackVoiceStatus> = {};

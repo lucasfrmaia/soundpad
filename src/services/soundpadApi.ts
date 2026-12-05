@@ -43,6 +43,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   output_device_name: null,
   monitor_device_name: null,
   enable_local_monitoring: true,
+  monitor_volume: 1.0,
   input_mic_device_name: null,
   enable_mic_passthrough: true,
   mic_volume: 1.0,

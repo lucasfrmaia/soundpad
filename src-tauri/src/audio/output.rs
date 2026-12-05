@@ -366,10 +366,12 @@ pub fn build_primary_stream(
     Ok((stream, sample_rate))
 }
 
-/// Pops `out_frames` stereo frames from `monitor_queue`, resampling linearly if `src_sr != dst_sr`.
+/// Pops `out_frames` stereo frames from `monitor_queue`, resampling linearly if `src_sr != dst_sr`,
+/// and applies independent local headphone monitor gain (`monitor_gain_bits`).
 #[inline]
 fn pull_resampled_stereo(
     queue: &Arc<Mutex<VecDeque<f32>>>,
+    monitor_gain_bits: &Arc<AtomicU32>,
     src_sr: u32,
     dst_sr: u32,
     frac_pos: &mut f64,
@@ -389,33 +391,49 @@ fn pull_resampled_stereo(
             out_stereo[f * 2] = q.pop_front().unwrap_or(0.0);
             out_stereo[f * 2 + 1] = q.pop_front().unwrap_or(0.0);
         }
-        return;
+    } else {
+        let step = (src_sr as f64) / (dst_sr.max(1) as f64);
+        for f in 0..out_frames {
+            while *frac_pos >= 1.0 {
+                if q.len() >= 2 {
+                    let l = q.pop_front().unwrap_or(0.0);
+                    let r = q.pop_front().unwrap_or(0.0);
+                    *prev_frame = (l, r);
+                } else {
+                    *prev_frame = (0.0, 0.0);
+                }
+                *frac_pos -= 1.0;
+            }
+            let next_l = q.get(0).copied().unwrap_or(0.0);
+            let next_r = q.get(1).copied().unwrap_or(0.0);
+            let t = *frac_pos as f32;
+            out_stereo[f * 2] = prev_frame.0 + (next_l - prev_frame.0) * t;
+            out_stereo[f * 2 + 1] = prev_frame.1 + (next_r - prev_frame.1) * t;
+            *frac_pos += step;
+        }
     }
 
-    let step = (src_sr as f64) / (dst_sr.max(1) as f64);
-    for f in 0..out_frames {
-        while *frac_pos >= 1.0 {
-            if q.len() >= 2 {
-                let l = q.pop_front().unwrap_or(0.0);
-                let r = q.pop_front().unwrap_or(0.0);
-                *prev_frame = (l, r);
+    drop(q);
+
+    let gain = f32::from_bits(monitor_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 2.0);
+    if gain <= 0.001 {
+        out_stereo.fill(0.0);
+    } else if (gain - 1.0).abs() > 0.001 {
+        for s in out_stereo.iter_mut() {
+            let scaled = *s * gain;
+            *s = if scaled.abs() > 0.95 {
+                scaled.tanh()
             } else {
-                *prev_frame = (0.0, 0.0);
-            }
-            *frac_pos -= 1.0;
+                scaled
+            };
         }
-        let next_l = q.get(0).copied().unwrap_or(0.0);
-        let next_r = q.get(1).copied().unwrap_or(0.0);
-        let t = *frac_pos as f32;
-        out_stereo[f * 2] = prev_frame.0 + (next_l - prev_frame.0) * t;
-        out_stereo[f * 2 + 1] = prev_frame.1 + (next_r - prev_frame.1) * t;
-        *frac_pos += step;
     }
 }
 
 pub fn build_monitor_stream(
     device: &Device,
     monitor_queue: Arc<Mutex<VecDeque<f32>>>,
+    monitor_gain_bits: Arc<AtomicU32>,
     source_sample_rate: u32,
 ) -> AppResult<Stream> {
     let supported_cfg = device
@@ -443,6 +461,7 @@ pub fn build_monitor_stream(
                         let frames = data.len() / channels.max(1);
                         pull_resampled_stereo(
                             &monitor_queue,
+                            &monitor_gain_bits,
                             source_sample_rate,
                             dst_sr,
                             &mut frac_pos,
@@ -468,6 +487,7 @@ pub fn build_monitor_stream(
                         let frames = data.len() / channels.max(1);
                         pull_resampled_stereo(
                             &monitor_queue,
+                            &monitor_gain_bits,
                             source_sample_rate,
                             dst_sr,
                             &mut frac_pos,
@@ -493,6 +513,7 @@ pub fn build_monitor_stream(
                         let frames = data.len() / channels.max(1);
                         pull_resampled_stereo(
                             &monitor_queue,
+                            &monitor_gain_bits,
                             source_sample_rate,
                             dst_sr,
                             &mut frac_pos,
@@ -518,6 +539,7 @@ pub fn build_monitor_stream(
                         let frames = data.len() / channels.max(1);
                         pull_resampled_stereo(
                             &monitor_queue,
+                            &monitor_gain_bits,
                             source_sample_rate,
                             dst_sr,
                             &mut frac_pos,

@@ -38,6 +38,18 @@ interface AppAudioBridgeViewProps {
   onUpdateSettings: (next: AppSettings) => Promise<void>;
 }
 
+function isVoiceCallApp(exeName: string): boolean {
+  const lower = exeName.toLowerCase();
+  return (
+    lower.includes("discord") ||
+    lower.includes("teams") ||
+    lower.includes("zoom") ||
+    lower.includes("skype") ||
+    lower.includes("ts3client") ||
+    lower.includes("teamspeak")
+  );
+}
+
 function getAppIcon(exeName: string) {
   const lower = exeName.toLowerCase();
   if (
@@ -335,6 +347,18 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
 
       {/* Main Content */}
       <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+        {/* Informative notice when automatic duplicate-voice protection is active */}
+        {vbStatus?.windows_listen_conflict && (
+          <div className="px-4 py-3 rounded-2xl bg-app-accent/10 border border-app-accent/30 flex items-center gap-2.5 text-xs text-app-muted">
+            <ShieldAlert className="w-4 h-4 text-app-accent shrink-0" />
+            <span>
+              {t("bridge.winListenProtected", {
+                mic: vbStatus.windows_listen_mic_name || "Microfone",
+              })}
+            </span>
+          </div>
+        )}
+
         {/* Warning if VB-CABLE is not active */}
         {!isVbCableActive && (
           <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/35 flex flex-wrap items-center justify-between gap-3">
@@ -512,6 +536,7 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
             {filteredApps.map((app) => {
               const Icon = getAppIcon(app.exe_name);
+              const isVoiceApp = isVoiceCallApp(app.exe_name);
               const isLive =
                 appCaptureStatus.active && appCaptureStatus.pid === app.pid;
               const isBusy = busyPid === app.pid;
@@ -542,10 +567,18 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
                     </div>
 
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="text-[13px] font-bold text-app-text truncate">
                           {app.name}
                         </h3>
+                        {isVoiceApp && (
+                          <span
+                            title={t("bridge.voiceAppWarningHint")}
+                            className="px-1.5 py-[1px] rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[9px] font-bold uppercase tracking-wider shrink-0"
+                          >
+                            {t("bridge.voiceAppWarningTag")}
+                          </span>
+                        )}
                         {app.has_active_audio && !isLive && (
                           <span className="px-1.5 py-[1px] rounded-md bg-app-accent/15 text-app-accent text-[9px] font-bold uppercase tracking-wider shrink-0">
                             {t("bridge.activeAudioTag")}

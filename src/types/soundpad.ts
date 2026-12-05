@@ -80,6 +80,7 @@ export interface AppSettings {
   output_device_name: string | null;
   monitor_device_name: string | null;
   enable_local_monitoring: boolean;
+  monitor_volume?: number;
   input_mic_device_name?: string | null;
   enable_mic_passthrough?: boolean;
   mic_volume?: number;
@@ -107,6 +108,8 @@ export interface VbCableStatus {
   cable_input_device: AudioDeviceInfo | null;
   default_output_device: AudioDeviceInfo | null;
   diagnostic_message: string;
+  windows_listen_conflict?: boolean;
+  windows_listen_mic_name?: string | null;
 }
 
 export interface PlaybackVoiceStatus {

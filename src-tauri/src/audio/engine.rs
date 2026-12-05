@@ -1,6 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread;
 use crossbeam_channel::{unbounded, Sender};
@@ -16,9 +16,18 @@ use crate::audio::output::{
     find_monitor_output_device, find_primary_output_device,
 };
 use crate::audio::playback::{ActiveVoice, PlaybackVoiceStatus};
-use crate::devices::is_vb_cable_device_name;
+use crate::devices::{detect_windows_listen_to_vb_cable, is_vb_cable_device_name};
 use crate::errors::AppResult;
 use crate::settings::AppSettings;
+
+#[derive(Clone, PartialEq, Eq)]
+struct RouteConfig {
+    primary_device: Option<String>,
+    monitor_device: Option<String>,
+    enable_monitoring: bool,
+    input_mic_device: Option<String>,
+    enable_mic_passthrough: bool,
+}
 
 pub enum OutputThreadCommand {
     Reconfigure {
@@ -45,6 +54,9 @@ pub struct AudioEngine {
     sample_rate: Arc<Mutex<u32>>,
     active_device_label: Arc<Mutex<String>>,
     mic_gain_bits: Arc<AtomicU32>,
+    monitor_gain_bits: Arc<AtomicU32>,
+    windows_listen_suppressed: Arc<AtomicBool>,
+    last_route_cfg: Mutex<RouteConfig>,
     app_capture_queue: Arc<Mutex<VecDeque<f32>>>,
     app_capture: AppAudioCapture,
     speed_generations: Mutex<HashMap<String, u64>>,
@@ -68,6 +80,12 @@ impl AudioEngine {
         let mic_gain_bits = Arc::new(AtomicU32::new(
             initial_settings.mic_volume.clamp(0.0, 2.0).to_bits(),
         ));
+        let monitor_gain_bits = Arc::new(AtomicU32::new(
+            initial_settings.monitor_volume.clamp(0.0, 2.0).to_bits(),
+        ));
+        let monitor_gain_thread = monitor_gain_bits.clone();
+        let windows_listen_suppressed = Arc::new(AtomicBool::new(false));
+        let listen_suppressed_thread = windows_listen_suppressed.clone();
         let app_capture_queue = Arc::new(Mutex::new(VecDeque::<f32>::with_capacity(24000)));
         let app_capture = AppAudioCapture::new();
         let app_gain_thread = app_capture.gain_bits();
@@ -79,11 +97,18 @@ impl AudioEngine {
         let label_thread = active_device_label.clone();
         let mic_gain_thread = mic_gain_bits.clone();
 
-        let init_primary = initial_settings.output_device_name.clone();
-        let init_monitor = initial_settings.monitor_device_name.clone();
-        let init_mon_enabled = initial_settings.enable_local_monitoring;
-        let init_mic_device = initial_settings.input_mic_device_name.clone();
-        let init_mic_enabled = initial_settings.enable_mic_passthrough;
+        let init_route_cfg = RouteConfig {
+            primary_device: initial_settings.output_device_name.clone(),
+            monitor_device: initial_settings.monitor_device_name.clone(),
+            enable_monitoring: initial_settings.enable_local_monitoring,
+            input_mic_device: initial_settings.input_mic_device_name.clone(),
+            enable_mic_passthrough: initial_settings.enable_mic_passthrough,
+        };
+        let init_primary = init_route_cfg.primary_device.clone();
+        let init_monitor = init_route_cfg.monitor_device.clone();
+        let init_mon_enabled = init_route_cfg.enable_monitoring;
+        let init_mic_device = init_route_cfg.input_mic_device.clone();
+        let init_mic_enabled = init_route_cfg.enable_mic_passthrough;
 
         thread::Builder::new()
             .name("vortex-audio-hardware".into())
@@ -117,8 +142,25 @@ impl AudioEngine {
                             };
 
                             // Only enable live physical mic passthrough when routing into VB-CABLE
-                            // (prevents speaker feedback loop when playing directly to headphones!)
-                            let mic_target = if mic_enabled && is_vb_cable {
+                            // AND Windows "Listen to this device" is NOT already forwarding a mic
+                            // into VB-CABLE (prevents speaker feedback AND duplicate/echoing voice!)
+                            let windows_listen_mic = if is_vb_cable {
+                                detect_windows_listen_to_vb_cable()
+                            } else {
+                                None
+                            };
+                            let suppressed_by_win_listen = windows_listen_mic.is_some();
+                            listen_suppressed_thread
+                                .store(suppressed_by_win_listen, Ordering::SeqCst);
+
+                            if let Some(ref conflict_mic) = windows_listen_mic {
+                                eprintln!(
+                                    "[Vortex Audio] Windows 'Escutar o dispositivo' já está ativo em '{}' -> CABLE Input. Repasse interno de microfone pausado automaticamente para evitar voz duplicada.",
+                                    conflict_mic
+                                );
+                            }
+
+                            let mic_target = if mic_enabled && is_vb_cable && !suppressed_by_win_listen {
                                 find_input_mic_device(mic_name.as_deref())
                             } else {
                                 None
@@ -160,6 +202,7 @@ impl AudioEngine {
                                         match build_monitor_stream(
                                             &mon_dev,
                                             monitor_queue.clone(),
+                                            monitor_gain_thread.clone(),
                                             sr,
                                         ) {
                                             Ok(m_stream) => {
@@ -246,6 +289,9 @@ impl AudioEngine {
             sample_rate,
             active_device_label,
             mic_gain_bits,
+            monitor_gain_bits,
+            windows_listen_suppressed,
+            last_route_cfg: Mutex::new(init_route_cfg),
             app_capture_queue,
             app_capture,
             speed_generations: Mutex::new(HashMap::new()),
@@ -253,7 +299,25 @@ impl AudioEngine {
         }
     }
 
+    /// Re-checks Windows "Listen to this device" -> VB-CABLE state and automatically
+    /// reconfigures streams if the user toggled it in Windows while Vortex was running.
+    pub fn sync_windows_listen_guard(&self) {
+        let currently_listening = detect_windows_listen_to_vb_cable().is_some();
+        let was_suppressed = self.windows_listen_suppressed.load(Ordering::SeqCst);
+        if currently_listening != was_suppressed {
+            let cfg = self.last_route_cfg.lock().clone();
+            let _ = self.cmd_tx.send(OutputThreadCommand::Reconfigure {
+                primary_device: cfg.primary_device,
+                monitor_device: cfg.monitor_device,
+                enable_monitoring: cfg.enable_monitoring,
+                input_mic_device: cfg.input_mic_device,
+                enable_mic_passthrough: cfg.enable_mic_passthrough,
+            });
+        }
+    }
+
     pub fn start_app_capture(&self, pid: u32, app_name: String) -> AppResult<AppCaptureStatus> {
+        self.sync_windows_listen_guard();
         let sr = *self.sample_rate.lock();
         self.app_capture
             .start(pid, app_name, sr, self.app_capture_queue.clone())
@@ -383,13 +447,30 @@ impl AudioEngine {
             settings.mic_volume.clamp(0.0, 2.0).to_bits(),
             Ordering::Relaxed,
         );
-        let _ = self.cmd_tx.send(OutputThreadCommand::Reconfigure {
+        self.monitor_gain_bits.store(
+            settings.monitor_volume.clamp(0.0, 2.0).to_bits(),
+            Ordering::Relaxed,
+        );
+        let next_cfg = RouteConfig {
             primary_device: settings.output_device_name.clone(),
             monitor_device: settings.monitor_device_name.clone(),
             enable_monitoring: settings.enable_local_monitoring,
             input_mic_device: settings.input_mic_device_name.clone(),
             enable_mic_passthrough: settings.enable_mic_passthrough,
-        });
+        };
+        let mut prev_guard = self.last_route_cfg.lock();
+        let route_changed = *prev_guard != next_cfg;
+        if route_changed {
+            *prev_guard = next_cfg.clone();
+            drop(prev_guard);
+            let _ = self.cmd_tx.send(OutputThreadCommand::Reconfigure {
+                primary_device: next_cfg.primary_device,
+                monitor_device: next_cfg.monitor_device,
+                enable_monitoring: next_cfg.enable_monitoring,
+                input_mic_device: next_cfg.input_mic_device,
+                enable_mic_passthrough: next_cfg.enable_mic_passthrough,
+            });
+        }
     }
 
     pub fn invalidate_cache(&self, path: &Path) {

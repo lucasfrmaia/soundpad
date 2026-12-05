@@ -401,10 +401,14 @@ pub async fn get_input_audio_devices() -> AppResult<Vec<AudioDeviceInfo>> {
 }
 
 #[tauri::command]
-pub async fn get_vb_cable_status() -> AppResult<VbCableStatus> {
-    tauri::async_runtime::spawn_blocking(inspect_vb_cable_status)
-        .await
-        .map_err(|e| AppError::AudioDevice(format!("Falha ao inspecionar VB-CABLE: {e}")))?
+pub async fn get_vb_cable_status(state: State<'_, AppState>) -> AppResult<VbCableStatus> {
+    let engine = state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine.sync_windows_listen_guard();
+        inspect_vb_cable_status()
+    })
+    .await
+    .map_err(|e| AppError::AudioDevice(format!("Falha ao inspecionar VB-CABLE: {e}")))?
 }
 
 // ---------------------------------------------------------------------------

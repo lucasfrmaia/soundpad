@@ -8,6 +8,10 @@ fn default_mic_volume() -> f32 {
     1.0
 }
 
+fn default_monitor_volume() -> f32 {
+    1.0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum ThemeMode {
@@ -36,6 +40,8 @@ pub struct AppSettings {
     pub output_device_name: Option<String>,
     pub monitor_device_name: Option<String>,
     pub enable_local_monitoring: bool,
+    #[serde(default = "default_monitor_volume")]
+    pub monitor_volume: f32,
     #[serde(default)]
     pub input_mic_device_name: Option<String>,
     #[serde(default = "default_true")]
@@ -66,6 +72,7 @@ impl Default for AppSettings {
             output_device_name: None,
             monitor_device_name: None,
             enable_local_monitoring: true,
+            monitor_volume: 1.0,
             input_mic_device_name: None,
             enable_mic_passthrough: true,
             mic_volume: 1.0,

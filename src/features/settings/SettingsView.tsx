@@ -166,6 +166,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const micVolPct = Math.round(
     Math.min(2, settings.mic_volume ?? 1.0) * 100
   );
+  const monitorVolPct = Math.round(
+    Math.min(2, settings.monitor_volume ?? 1.0) * 100
+  );
 
   return (
     <div className="flex-1 h-full overflow-y-auto px-6 py-6 bg-app-bg select-none">
@@ -408,6 +411,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </div>
 
+            {(settings.enable_mic_passthrough ?? true) &&
+              vbStatus?.windows_listen_conflict && (
+                <div className="p-3 rounded-xl bg-app-accent/10 border border-app-accent/35 flex items-start gap-2.5">
+                  <ShieldCheck className="w-4 h-4 text-app-accent shrink-0 mt-0.5" />
+                  <div className="text-[11px] leading-relaxed">
+                    <div className="font-bold text-app-accent">
+                      {t("settings.winListenGuardTitle")}
+                    </div>
+                    <p className="text-app-muted mt-0.5">
+                      {t("settings.winListenGuardDesc", {
+                        mic: vbStatus.windows_listen_mic_name || "Microfone",
+                      })}
+                    </p>
+                  </div>
+                </div>
+              )}
+
             {(settings.enable_mic_passthrough ?? true) && (
               <div className="space-y-3 pl-1">
                 {!hasLoadedDevicesOnce ? (
@@ -536,64 +556,112 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </div>
 
-            {settings.enable_local_monitoring &&
-              (!hasLoadedDevicesOnce ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pl-1">
-                  {Array.from({ length: 2 }).map((_, idx) => (
-                    <div
-                      key={idx}
-                      className="p-2.5 rounded-xl bg-app-inset border border-app-border animate-pulse space-y-2"
-                    >
-                      <div className="h-3.5 w-2/3 rounded-md bg-app-hover" />
-                      <div className="h-2.5 w-1/3 rounded-md bg-app-card" />
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                devices.filter((d) => !d.is_vb_cable).length > 0 && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pl-1">
-                    {devices
-                      .filter((d) => !d.is_vb_cable)
-                      .map((d) => {
-                        const selected =
-                          settings.monitor_device_name === d.name ||
-                          (!settings.monitor_device_name && d.is_default);
-                        return (
-                          <button
-                            key={d.id}
-                            type="button"
-                            onClick={() =>
-                              onUpdateSettings({
-                                ...settings,
-                                monitor_device_name: d.name,
-                              })
-                            }
-                            className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
-                              selected
-                                ? "bg-app-card border-app-accent"
-                                : "bg-app-inset border-app-border hover:border-app-border-strong"
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold text-app-text truncate">
-                                {d.name}
-                              </div>
-                              <span className="text-[10px] font-mono text-app-subtle block mt-0.5">
-                                {d.sample_rate} Hz • {d.channels}{" "}
-                                {t("settings.channels")}
-                              </span>
-                            </div>
-                            {selected && (
-                              <div className="w-5 h-5 rounded-full bg-app-accent text-black flex items-center justify-center shrink-0">
-                                <Check className="w-3 h-3 stroke-[3]" />
-                              </div>
-                            )}
-                          </button>
-                        );
-                      })}
+            {settings.enable_local_monitoring && (
+              <div className="space-y-3 pl-1">
+                {!hasLoadedDevicesOnce ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    {Array.from({ length: 2 }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        className="p-2.5 rounded-xl bg-app-inset border border-app-border animate-pulse space-y-2"
+                      >
+                        <div className="h-3.5 w-2/3 rounded-md bg-app-hover" />
+                        <div className="h-2.5 w-1/3 rounded-md bg-app-card" />
+                      </div>
+                    ))}
                   </div>
-                )
-              ))}
+                ) : (
+                  devices.filter((d) => !d.is_vb_cable).length > 0 && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      {devices
+                        .filter((d) => !d.is_vb_cable)
+                        .map((d) => {
+                          const selected =
+                            settings.monitor_device_name === d.name ||
+                            (!settings.monitor_device_name && d.is_default);
+                          return (
+                            <button
+                              key={d.id}
+                              type="button"
+                              onClick={() =>
+                                onUpdateSettings({
+                                  ...settings,
+                                  monitor_device_name: d.name,
+                                })
+                              }
+                              className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
+                                selected
+                                  ? "bg-app-card border-app-accent"
+                                  : "bg-app-inset border-app-border hover:border-app-border-strong"
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-app-text truncate">
+                                  {d.name}
+                                </div>
+                                <span className="text-[10px] font-mono text-app-subtle block mt-0.5">
+                                  {d.sample_rate} Hz • {d.channels}{" "}
+                                  {t("settings.channels")}
+                                </span>
+                              </div>
+                              {selected && (
+                                <div className="w-5 h-5 rounded-full bg-app-accent text-black flex items-center justify-center shrink-0">
+                                  <Check className="w-3 h-3 stroke-[3]" />
+                                </div>
+                              )}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  )
+                )}
+
+                <div>
+                  <div className="flex items-center justify-between gap-4 mb-1">
+                    <div>
+                      <span className="text-[11px] font-semibold text-app-text block">
+                        {t("settings.monitorVolume")}
+                      </span>
+                      <span className="text-[10px] text-app-subtle block">
+                        {t("settings.monitorVolumeDesc")}
+                      </span>
+                    </div>
+                    <span className="text-xs font-mono font-semibold text-app-accent tabular-nums shrink-0">
+                      {monitorVolPct}%
+                    </span>
+                  </div>
+                  <div className="relative flex items-center">
+                    <span className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-[2px] h-2 rounded-full bg-white/15" />
+                    <input
+                      className="soundpad-slider relative z-10"
+                      style={
+                        {
+                          "--slider-pct": `${(monitorVolPct / 200) * 100}%`,
+                        } as React.CSSProperties
+                      }
+                      type="range"
+                      min={0}
+                      max={200}
+                      step={1}
+                      value={monitorVolPct}
+                      aria-label={t("settings.monitorVolume")}
+                      aria-valuetext={`${monitorVolPct}%`}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          monitor_volume: Number(e.target.value) / 100,
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="flex justify-between text-[10px] font-mono text-app-subtle mt-1">
+                    <span>0%</span>
+                    <span>100%</span>
+                    <span>200%</span>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </section>
 

@@ -1,6 +1,15 @@
 import React, { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, AlertCircle, Info, X, Square, Radio } from "lucide-react";
+import {
+  CheckCircle2,
+  AlertCircle,
+  Info,
+  X,
+  Square,
+  Radio,
+  Headphones,
+  VolumeX,
+} from "lucide-react";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { OnboardingModal } from "@/components/audio/OnboardingModal";
 import { AppAudioBridgeView } from "@/features/bridge/AppAudioBridgeView";
@@ -39,6 +48,8 @@ import { AppSettings, SoundRecord } from "@/types/soundpad";
 export const App: React.FC = () => {
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastNonZeroMonitorVolRef = useRef<number>(1.0);
+  const monitorVolTimerRef = useRef<number | null>(null);
 
   const { t } = useI18n();
   const {
@@ -47,6 +58,7 @@ export const App: React.FC = () => {
     activeOutputDevice,
     appCaptureStatus,
     setAppCaptureStatus,
+    collapseOtherCards,
     setLanguage,
     notifications,
     dismissNotification,
@@ -200,6 +212,7 @@ export const App: React.FC = () => {
       if (existingVoice) {
         await apiStopSound(sound.id);
       } else {
+        collapseOtherCards(sound.id);
         await apiPlaySound(sound.id);
       }
     } catch (err) {
@@ -336,6 +349,7 @@ export const App: React.FC = () => {
     output_device_name: null,
     monitor_device_name: null,
     enable_local_monitoring: true,
+    monitor_volume: 1.0,
     input_mic_device_name: null,
     enable_mic_passthrough: true,
     mic_volume: 1.0,
@@ -359,6 +373,56 @@ export const App: React.FC = () => {
     outputLabel.toLowerCase().includes("vb-audio");
 
   const activeVoiceCount = Object.keys(activeVoices).length;
+  const monitorVolPct = Math.max(
+    0,
+    Math.min(200, Math.round((effectiveSettings.monitor_volume ?? 1.0) * 100))
+  );
+
+  const handleMonitorVolumeChange = (percent: number, immediate = false) => {
+    const clampedPct = Math.max(0, Math.min(200, Math.round(percent)));
+    const nextVol = clampedPct / 100;
+    if (nextVol > 0.01) {
+      lastNonZeroMonitorVolRef.current = nextVol;
+    }
+    const nextSettings: AppSettings = {
+      ...effectiveSettings,
+      monitor_volume: nextVol,
+    };
+    queryClient.setQueryData(["settings"], nextSettings);
+    if (monitorVolTimerRef.current !== null) {
+      window.clearTimeout(monitorVolTimerRef.current);
+      monitorVolTimerRef.current = null;
+    }
+    if (immediate) {
+      apiUpdateSettings(nextSettings).catch(() => {});
+    } else {
+      monitorVolTimerRef.current = window.setTimeout(() => {
+        monitorVolTimerRef.current = null;
+        apiUpdateSettings(nextSettings).catch(() => {});
+      }, 25);
+    }
+  };
+
+  const handleToggleMonitorMute = () => {
+    if (monitorVolPct > 0) {
+      lastNonZeroMonitorVolRef.current = monitorVolPct / 100;
+      handleMonitorVolumeChange(0, true);
+    } else {
+      const restored = Math.round(
+        Math.max(0.1, Math.min(2.0, lastNonZeroMonitorVolRef.current || 1.0)) *
+          100
+      );
+      handleMonitorVolumeChange(restored, true);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (monitorVolTimerRef.current !== null) {
+        window.clearTimeout(monitorVolTimerRef.current);
+      }
+    };
+  }, []);
 
   return (
     <div className="app-shell h-screen w-screen flex flex-col bg-app-bg text-app-text overflow-hidden">
@@ -392,7 +456,59 @@ export const App: React.FC = () => {
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
+          {effectiveSettings.enable_local_monitoring && (
+            <div
+              title={t("app.monitorVolumeTooltip")}
+              className="h-7 px-2.5 rounded-lg bg-app-card border border-app-border flex items-center gap-2"
+            >
+              <button
+                type="button"
+                onClick={handleToggleMonitorMute}
+                title={t("app.monitorMuteTooltip")}
+                aria-label={t("app.monitorMuteTooltip")}
+                className={`flex items-center justify-center transition-colors ${
+                  monitorVolPct === 0
+                    ? "text-red-400 hover:text-red-300"
+                    : "text-app-accent hover:brightness-110"
+                }`}
+              >
+                {monitorVolPct === 0 ? (
+                  <VolumeX className="w-3.5 h-3.5" />
+                ) : (
+                  <Headphones className="w-3.5 h-3.5" />
+                )}
+              </button>
+              <span className="hidden md:inline text-[10px] font-semibold text-app-muted whitespace-nowrap">
+                {t("app.monitorVolumeLabel")}
+              </span>
+              <div className="relative w-20 sm:w-24 flex items-center">
+                <span className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-[2px] h-1.5 rounded-full bg-white/15" />
+                <input
+                  type="range"
+                  min={0}
+                  max={200}
+                  step={1}
+                  value={monitorVolPct}
+                  aria-label={t("app.monitorVolumeLabel")}
+                  aria-valuetext={`${monitorVolPct}%`}
+                  onChange={(e) =>
+                    handleMonitorVolumeChange(Number(e.target.value))
+                  }
+                  style={
+                    {
+                      "--slider-pct": `${(monitorVolPct / 200) * 100}%`,
+                    } as React.CSSProperties
+                  }
+                  className="soundpad-slider relative z-10 w-full"
+                />
+              </div>
+              <span className="w-8 text-right text-[10px] font-mono font-semibold text-app-muted tabular-nums">
+                {monitorVolPct}%
+              </span>
+            </div>
+          )}
+
           {appCaptureStatus.active && (
             <button
               type="button"
