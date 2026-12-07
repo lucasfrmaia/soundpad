@@ -289,6 +289,7 @@ mod win_apo {
     };
 
     const FX_ASSOC_VAL: &str = "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},0";
+    const FX_FRIENDLY_NAME_VAL: &str = "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},4";
     const FX_SFX_CLSID_VAL: &str = "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},5";
     const FX_SFX_MODES_VAL: &str = "{d3993a3f-99c2-4402-b5ec-a92a0367664b},5";
     const FX_DISABLE_SYSFX_VAL: &str = "{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5";
@@ -754,12 +755,12 @@ mod win_apo {
                 .map_err(|e| format!("Falha ao copiar DLL para ProgramData: {e}"))?;
         }
 
-        // Ensure audiodg.exe (LOCAL SERVICE) & Users have Read+Execute ACL on the folder & DLL
+        // Ensure audiodg.exe (LOCAL SERVICE) & Users have access on the folder & DLL
         let _ = Command::new("icacls")
             .args([
                 VORTEX_APO_INSTALL_DIR,
                 "/grant",
-                "*S-1-5-19:(OI)(CI)(RX)", // NT AUTHORITY\LOCAL SERVICE
+                "*S-1-5-19:(OI)(CI)(M)", // NT AUTHORITY\LOCAL SERVICE (read/exec DLL + write diag log)
                 "/grant",
                 "*S-1-5-32-545:(OI)(CI)(RX)", // BUILTIN\Users
                 "/T",
@@ -839,12 +840,15 @@ mod win_apo {
             }
 
             // 5. Attach Vortex Capture APO to the endpoint's FxProperties
+            // NOTE: Never include AUDIO_SIGNALPROCESSINGMODE_RAW in PKEY_SFX_ProcessingModes —
+            // Windows rejects APOs that declare RAW mode!
             let h_fx = reg_create_open_write(&fx_path)?;
             let r4 = reg_set_sz(
                 h_fx,
                 Some(FX_ASSOC_VAL),
                 "{00000000-0000-0000-0000-000000000000}",
             )
+            .and_then(|_| reg_set_sz(h_fx, Some(FX_FRIENDLY_NAME_VAL), "Vortex Soundpad Capture APO"))
             .and_then(|_| reg_set_sz(h_fx, Some(FX_SFX_CLSID_VAL), VORTEX_APO_CLSID))
             .and_then(|_| {
                 reg_set_multi_sz(
@@ -855,7 +859,6 @@ mod win_apo {
                         "{98951333-B9CD-48B1-A0A3-FF40682D73F7}", // COMMUNICATIONS (Discord!)
                         "{FC1CFC9B-B9D6-4CFA-B5E0-4BB2166878B2}", // SPEECH
                         "{4780004E-7133-41D8-8C74-660DADD2C0EE}", // MEDIA
-                        "{9E90EA20-B493-4FD1-A1A8-7E1361A956CF}", // RAW
                     ],
                 )
             })
@@ -884,6 +887,7 @@ mod win_apo {
             let h_fx = reg_create_open_write(&fx_path)?;
             for val_name in [
                 FX_ASSOC_VAL,
+                FX_FRIENDLY_NAME_VAL,
                 FX_SFX_CLSID_VAL,
                 FX_SFX_MODES_VAL,
                 FX_DISABLE_SYSFX_VAL,

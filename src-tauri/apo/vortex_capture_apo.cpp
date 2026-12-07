@@ -19,6 +19,7 @@
 #include <audiomediatype.h>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
 #pragma comment(lib, "ole32.lib")
@@ -34,6 +35,7 @@ DEFINE_GUID(CLSID_VortexCaptureAPO,
     0x8f4c7b21, 0x6e39, 0x4d8a, 0x9c, 0x15, 0x3a, 0x2e, 0x5b, 0x7d, 0x9f, 0x01);
 
 static constexpr wchar_t VORTEX_APO_SHM_NAME[] = L"Global\\VortexSoundpadApoBusV1";
+static constexpr wchar_t VORTEX_APO_LOG_PATH[] = L"C:\\ProgramData\\VortexSoundpad\\apo_diag.log";
 static constexpr uint32_t VORTEX_APO_MAGIC = 0x56545841u; // "VTXA"
 static constexpr uint32_t VORTEX_APO_VERSION = 1u;
 static constexpr uint32_t VORTEX_APO_RING_FRAMES = 16384u; // power of 2 (~341ms @ 48kHz)
@@ -59,6 +61,27 @@ struct VortexApoSharedBus {
 // Global DLL reference count
 static volatile LONG g_dllRefCount = 0;
 
+// Non-RT lifecycle trace helper (NEVER called from APOProcess!)
+static void apo_trace(const char* msg) {
+    HANDLE h = CreateFileW(
+        VORTEX_APO_LOG_PATH,
+        FILE_APPEND_DATA,
+        FILE_SHARE_READ | FILE_SHARE_WRITE,
+        nullptr,
+        OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr);
+    if (h == INVALID_HANDLE_VALUE) return;
+
+    char line[256];
+    int len = snprintf(line, sizeof(line), "[pid=%lu] %s\r\n", GetCurrentProcessId(), msg);
+    if (len > 0) {
+        DWORD written = 0;
+        WriteFile(h, line, static_cast<DWORD>(len), &written, nullptr);
+    }
+    CloseHandle(h);
+}
+
 static inline float soft_limit(float x) {
     if (x > 0.95f || x < -0.95f) {
         return tanhf(x);
@@ -81,23 +104,120 @@ static bool is_ieee_float32_format(const WAVEFORMATEX* wf) {
     return false;
 }
 
+static DWORD default_channel_mask(WORD ch) {
+    switch (ch) {
+        case 1: return SPEAKER_FRONT_CENTER;
+        case 2: return SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT;
+        case 4: return SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT | SPEAKER_BACK_LEFT | SPEAKER_BACK_RIGHT;
+        case 6: return KSAUDIO_SPEAKER_5POINT1;
+        case 8: return KSAUDIO_SPEAKER_7POINT1_SURROUND;
+        default: return 0;
+    }
+}
+
+// ============================================================================
+// Minimal Standalone IAudioMediaType for 32-bit IEEE Float Negotiation (S_FALSE)
+// ============================================================================
+
+class VortexFloatAudioMediaType final : public IAudioMediaType {
+public:
+    VortexFloatAudioMediaType(WORD channels, DWORD sampleRate, DWORD channelMask)
+        : m_refCount(1) {
+        ZeroMemory(&m_wfe, sizeof(m_wfe));
+        m_wfe.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+        m_wfe.Format.nChannels = channels;
+        m_wfe.Format.nSamplesPerSec = sampleRate;
+        m_wfe.Format.wBitsPerSample = 32;
+        m_wfe.Format.nBlockAlign = static_cast<WORD>(channels * 4);
+        m_wfe.Format.nAvgBytesPerSec = sampleRate * m_wfe.Format.nBlockAlign;
+        m_wfe.Format.cbSize = 22;
+        m_wfe.Samples.wValidBitsPerSample = 32;
+        m_wfe.dwChannelMask = channelMask != 0 ? channelMask : default_channel_mask(channels);
+        m_wfe.SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+    }
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override {
+        if (!ppvObject) return E_POINTER;
+        *ppvObject = nullptr;
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, __uuidof(IAudioMediaType))) {
+            *ppvObject = static_cast<IAudioMediaType*>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+
+    ULONG STDMETHODCALLTYPE AddRef() override {
+        return static_cast<ULONG>(InterlockedIncrement(&m_refCount));
+    }
+
+    ULONG STDMETHODCALLTYPE Release() override {
+        ULONG ref = static_cast<ULONG>(InterlockedDecrement(&m_refCount));
+        if (ref == 0) {
+            delete this;
+        }
+        return ref;
+    }
+
+    HRESULT STDMETHODCALLTYPE IsCompressedFormat(BOOL* pfCompressed) override {
+        if (!pfCompressed) return E_POINTER;
+        *pfCompressed = FALSE;
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE IsEqual(IAudioMediaType* pIAudioType, DWORD* pdwFlags) override {
+        if (!pIAudioType || !pdwFlags) return E_POINTER;
+        *pdwFlags = 0;
+
+        const WAVEFORMATEX* other = pIAudioType->GetAudioFormat();
+        if (!other) return E_INVALIDARG;
+
+        if (is_ieee_float32_format(other)) {
+            *pdwFlags |= AUDIOMEDIATYPE_EQUAL_FORMAT_TYPES;
+            if (other->nChannels == m_wfe.Format.nChannels &&
+                other->nSamplesPerSec == m_wfe.Format.nSamplesPerSec &&
+                other->wBitsPerSample == m_wfe.Format.wBitsPerSample) {
+                *pdwFlags |= AUDIOMEDIATYPE_EQUAL_FORMAT_DATA;
+                *pdwFlags |= AUDIOMEDIATYPE_EQUAL_FORMAT_USER_DATA;
+                return S_OK;
+            }
+        }
+        return S_FALSE;
+    }
+
+    const WAVEFORMATEX* STDMETHODCALLTYPE GetAudioFormat() override {
+        return &m_wfe.Format;
+    }
+
+    HRESULT STDMETHODCALLTYPE GetUncompressedAudioFormat(
+        UNCOMPRESSEDAUDIOFORMAT* pUncompressedAudioFormat) override {
+        if (!pUncompressedAudioFormat) return E_POINTER;
+        pUncompressedAudioFormat->guidFormatType = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+        pUncompressedAudioFormat->dwSamplesPerFrame = m_wfe.Format.nChannels;
+        pUncompressedAudioFormat->dwBytesPerSampleContainer = 4;
+        pUncompressedAudioFormat->dwValidBitsPerSample = 32;
+        pUncompressedAudioFormat->fFramesPerSecond = static_cast<FLOAT>(m_wfe.Format.nSamplesPerSec);
+        pUncompressedAudioFormat->dwChannelMask = m_wfe.dwChannelMask;
+        return S_OK;
+    }
+
+private:
+    volatile LONG m_refCount;
+    WAVEFORMATEXTENSIBLE m_wfe;
+};
+
 static HANDLE open_or_create_shared_bus(VortexApoSharedBus** outView) {
     *outView = nullptr;
 
-    // First try opening an existing mapping
     HANDLE hMap = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, VORTEX_APO_SHM_NAME);
     bool newlyCreated = false;
 
     if (!hMap) {
-        // audiodg.exe runs as NT AUTHORITY\LOCAL SERVICE (which has SeCreateGlobalPrivilege).
-        // Create Global\ mapping with permissive DACL so non-elevated Vortex Soundpad
-        // in user session 1+ can open and write into the ring buffer directly!
         SECURITY_ATTRIBUTES sa{};
         sa.nLength = sizeof(SECURITY_ATTRIBUTES);
         sa.bInheritHandle = FALSE;
 
         PSECURITY_DESCRIPTOR pSd = nullptr;
-        // Grant Generic All to Everyone (WD), Authenticated Users (AU), LOCAL SERVICE (LS), SYSTEM (SY), Admins (BA)
         const wchar_t* sddl = L"D:(A;;GA;;;WD)(A;;GA;;;AU)(A;;GA;;;LS)(A;;GA;;;SY)(A;;GA;;;BA)";
         if (ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 sddl, SDDL_REVISION_1, &pSd, nullptr)) {
@@ -163,6 +283,7 @@ public:
         , m_prevL(0.0f)
         , m_prevR(0.0f) {
         InterlockedIncrement(&g_dllRefCount);
+        apo_trace("VortexCaptureAPO::ctor");
     }
 
     ~VortexCaptureAPO() {
@@ -218,7 +339,7 @@ public:
 
     HRESULT STDMETHODCALLTYPE GetLatency(HNSTIME* pTime) override {
         if (!pTime) return E_POINTER;
-        *pTime = 0; // Zero algorithmic delay
+        *pTime = 0;
         return S_OK;
     }
 
@@ -253,12 +374,10 @@ public:
     }
 
     HRESULT STDMETHODCALLTYPE Initialize(UINT32 cbDataSize, BYTE* pbyData) override {
-        if (pbyData && cbDataSize >= sizeof(APOInitBaseStruct)) {
-            const auto* base = reinterpret_cast<const APOInitBaseStruct*>(pbyData);
-            if (!IsEqualCLSID(base->clsid, CLSID_VortexCaptureAPO)) {
-                return E_INVALIDARG;
-            }
-        }
+        char buf[96];
+        snprintf(buf, sizeof(buf), "Initialize cbDataSize=%u hasData=%d", cbDataSize, pbyData ? 1 : 0);
+        apo_trace(buf);
+        ensure_bus_open();
         return S_OK;
     }
 
@@ -300,6 +419,7 @@ public:
 
         const WAVEFORMATEX* wf = pFmt->GetAudioFormat();
         if (!is_ieee_float32_format(wf)) {
+            apo_trace("LockForProcess rejected non-float32 format");
             return APOERR_FORMAT_NOT_SUPPORTED;
         }
 
@@ -313,6 +433,11 @@ public:
             InterlockedIncrement(&m_bus->apo_active_instances);
             m_localReadPos = InterlockedCompareExchange64(&m_bus->producer_write_pos, 0, 0);
         }
+
+        char buf[96];
+        snprintf(buf, sizeof(buf), "LockForProcess OK sr=%u ch=%u bus=%d",
+                 m_sampleRate, m_channels, m_bus ? 1 : 0);
+        apo_trace(buf);
 
         m_fracPos = 0.0;
         m_prevL = 0.0f;
@@ -330,6 +455,7 @@ public:
             }
         }
         m_locked = false;
+        apo_trace("UnlockForProcess");
         return S_OK;
     }
 
@@ -363,7 +489,6 @@ public:
             return;
         }
 
-        // Default: check shared bus from Vortex Soundpad
         bool mixedAnyAudio = false;
 
         if (m_bus && m_bus->magic == VORTEX_APO_MAGIC) {
@@ -373,7 +498,6 @@ public:
             LONGLONG writePos = InterlockedCompareExchange64(&m_bus->producer_write_pos, 0, 0);
 
             if (prodActive != 0 && writePos > m_localReadPos) {
-                // Ensure output buffer has input mic samples (or silence if BUFFER_SILENT)
                 if (inValid) {
                     if (outBuf != inBuf) {
                         std::memcpy(outBuf, inBuf, totalSamples * sizeof(float));
@@ -382,7 +506,6 @@ public:
                     std::memset(outBuf, 0, totalSamples * sizeof(float));
                 }
 
-                // Catch up if consumer fell behind or producer restarted
                 LONGLONG avail = writePos - m_localReadPos;
                 if (avail > static_cast<LONGLONG>(VORTEX_APO_RING_FRAMES - 1024)) {
                     LONGLONG keep = static_cast<LONGLONG>(frames) * 2;
@@ -444,7 +567,6 @@ public:
 
                 mixedAnyAudio = true;
             } else if (writePos < m_localReadPos || prodActive == 0) {
-                // Keep read cursor synced with latest write pos when idle
                 m_localReadPos = writePos;
                 m_fracPos = 0.0;
             }
@@ -453,7 +575,6 @@ public:
         if (mixedAnyAudio) {
             outConn->u32BufferFlags = BUFFER_VALID;
         } else {
-            // Pure bit-exact passthrough of the user's physical microphone
             if (inValid && outBuf != inBuf) {
                 std::memcpy(outBuf, inBuf, totalSamples * sizeof(float));
             } else if (inSilent) {
@@ -502,23 +623,51 @@ private:
         *ppSupportedFormat = nullptr;
 
         const WAVEFORMATEX* reqWf = pRequestedFormat->GetAudioFormat();
-        if (!is_ieee_float32_format(reqWf)) {
+        if (!reqWf || reqWf->nChannels == 0 || reqWf->nChannels > 8 ||
+            reqWf->nSamplesPerSec < 8000 || reqWf->nSamplesPerSec > 192000) {
             return APOERR_FORMAT_NOT_SUPPORTED;
         }
 
+        // Determine target channels / sample rate (must match pOppositeFormat when provided)
+        WORD targetCh = reqWf->nChannels;
+        DWORD targetSr = reqWf->nSamplesPerSec;
+        DWORD targetMask = 0;
+
+        if (reqWf->wFormatTag == WAVE_FORMAT_EXTENSIBLE && reqWf->cbSize >= 22) {
+            targetMask = reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(reqWf)->dwChannelMask;
+        }
+
+        bool needsFloatNegotiation = !is_ieee_float32_format(reqWf);
+
         if (pOppositeFormat) {
             const WAVEFORMATEX* oppWf = pOppositeFormat->GetAudioFormat();
-            if (!oppWf ||
-                oppWf->nChannels != reqWf->nChannels ||
-                oppWf->nSamplesPerSec != reqWf->nSamplesPerSec ||
-                oppWf->wBitsPerSample != reqWf->wBitsPerSample) {
-                return APOERR_FORMAT_NOT_SUPPORTED;
+            if (!oppWf) return APOERR_FORMAT_NOT_SUPPORTED;
+            if (oppWf->nChannels != targetCh || oppWf->nSamplesPerSec != targetSr) {
+                targetCh = oppWf->nChannels;
+                targetSr = oppWf->nSamplesPerSec;
+                if (oppWf->wFormatTag == WAVE_FORMAT_EXTENSIBLE && oppWf->cbSize >= 22) {
+                    targetMask = reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(oppWf)->dwChannelMask;
+                }
+                needsFloatNegotiation = true;
             }
         }
 
-        pRequestedFormat->AddRef();
-        *ppSupportedFormat = pRequestedFormat;
-        return S_OK;
+        if (!needsFloatNegotiation) {
+            pRequestedFormat->AddRef();
+            *ppSupportedFormat = pRequestedFormat;
+            return S_OK;
+        }
+
+        // Negotiate 32-bit IEEE Float (S_FALSE instructs Windows Audio Engine to convert PCM -> Float32)
+        auto* floatFmt = new (std::nothrow) VortexFloatAudioMediaType(targetCh, targetSr, targetMask);
+        if (!floatFmt) return E_OUTOFMEMORY;
+        *ppSupportedFormat = floatFmt;
+
+        char buf[120];
+        snprintf(buf, sizeof(buf), "validate_format S_FALSE (PCM %u-bit -> Float32 %uHz %uch)",
+                 reqWf->wBitsPerSample, targetSr, targetCh);
+        apo_trace(buf);
+        return S_FALSE;
     }
 
     void ensure_bus_open() {
@@ -618,6 +767,7 @@ private:
 extern "C" BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID /*lpvReserved*/) {
     if (fdwReason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(hinstDLL);
+        apo_trace("DllMain DLL_PROCESS_ATTACH");
     }
     return TRUE;
 }
@@ -633,6 +783,7 @@ extern "C" HRESULT __stdcall DllGetClassObject(REFCLSID rclsid, REFIID riid, LPV
         return CLASS_E_CLASSNOTAVAILABLE;
     }
 
+    apo_trace("DllGetClassObject");
     auto* factory = new (std::nothrow) VortexCaptureAPOFactory();
     if (!factory) return E_OUTOFMEMORY;
 
