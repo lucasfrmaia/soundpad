@@ -4,6 +4,7 @@ import {
   Radio,
   Clapperboard,
   Scissors,
+  BookOpen,
   Settings,
   Headphones,
   Library,
@@ -114,6 +115,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       active: activeTab === "editor",
       isLiveBadge: false,
       onClick: () => setActiveTab("editor"),
+    },
+    {
+      id: "tutorial",
+      label: t("nav.tutorial"),
+      icon: BookOpen,
+      active: activeTab === "tutorial",
+      isLiveBadge: false,
+      onClick: () => setActiveTab("tutorial"),
     },
   ];
 

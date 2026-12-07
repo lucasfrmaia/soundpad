@@ -16,6 +16,7 @@ import { AppAudioBridgeView } from "@/features/bridge/AppAudioBridgeView";
 import { LibraryView } from "@/features/library/LibraryView";
 import { MediaDownloaderView } from "@/features/downloads/MediaDownloaderView";
 import { WaveformEditorView } from "@/features/editor/WaveformEditorView";
+import { TutorialView } from "@/features/tutorial/TutorialView";
 import { SettingsView } from "@/features/settings/SettingsView";
 import { useEngineSyncAndShortcuts } from "@/hooks/useGlobalShortcuts";
 import { resolveLocale, useI18n } from "@/i18n";
@@ -595,6 +596,8 @@ export const App: React.FC = () => {
                 queryClient.invalidateQueries({ queryKey: ["sounds"] });
               }}
             />
+          ) : activeTab === "tutorial" ? (
+            <TutorialView />
           ) : activeTab === "settings" ? (
             <SettingsView
               settings={effectiveSettings}

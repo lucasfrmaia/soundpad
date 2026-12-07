@@ -35,6 +35,8 @@ Além do motor de áudio em **Rust** de baixa latência, o app inclui captura na
 - [Internacionalização (i18n) e Como Adicionar Idiomas](#internacionalização-i18n-e-como-adicionar-idiomas)
 - [Desenvolvimento e Build](#desenvolvimento-e-build)
 - [Armazenamento Local e Dados](#armazenamento-local-e-dados)
+- [Serviços & Termos de Uso](#serviços--termos-de-uso)
+- [Autor e Créditos](#autor-e-créditos)
 - [Como Contribuir](#como-contribuir)
 - [Licença (GNU GPL v3.0)](#licença-gnu-gpl-v30)
 
@@ -75,8 +77,10 @@ Além do motor de áudio em **Rust** de baixa latência, o app inclui captura na
 - Baixa áudios de links do **YouTube**, **Instagram Reels** e demais sites suportados pelo `yt-dlp`, nomeando automaticamente com o título real do vídeo e salvando na pasta escolhida.
 - **`yt-dlp.exe` já embutido no instalador** (com fallback de instalação em 1 clique).
 
-### 7. Internacionalização (i18n) Extensível
+### 7. Internacionalização (i18n), Tutorial Integrado & Termos de Uso
 - Tradução completa em **Português (BR)** e **English (US)** com troca instantânea nas Configurações e persistência em SQLite.
+- **Aba Guia / Tutorial interativo** dentro do próprio aplicativo com passo a passo para ativar o Capture APO, ajustar o Discord, usar o Soundboard, App Mic e Editor de Waveform.
+- **Seção de Serviços, Termos de Uso e Sobre (`About`)** nas Configurações com versão do programa, transparência dos componentes locais e créditos do criador.
 
 ---
 
@@ -145,7 +149,8 @@ Soundpad/
 │   │   ├── bridge/AppAudioBridgeView.tsx # App Mic (WASAPI Process Loopback)
 │   │   ├── downloads/MediaDownloaderView.tsx # Importador YouTube & Instagram Reels
 │   │   ├── editor/WaveformEditorView.tsx # Editor não-destrutivo de Waveform
-│   │   └── settings/SettingsView.tsx   # Capture APO, Monitoramento Local, Idioma e Preferências
+│   │   ├── tutorial/TutorialView.tsx   # Aba de tutorial passo a passo integrado
+│   │   └── settings/SettingsView.tsx   # Capture APO, Monitoramento, Idioma, Termos e Sobre
 │   ├── hooks/useGlobalShortcuts.ts     # Sincronização com engine Rust + atalhos
 │   ├── i18n/                           # Sistema multilíngue tipado (pt-BR, en-US)
 │   ├── services/soundpadApi.ts         # Chamadas invoke() tipadas do Tauri
@@ -268,6 +273,30 @@ npm run tauri build
 
 - **Banco SQLite (biblioteca, coleções e configurações):** `%LOCALAPPDATA%\VortexSoundpad\soundpad.db`
 - **DLL Capture APO instalada pelo Windows:** `C:\ProgramData\VortexSoundpad\vortex_capture_apo.dll`
+
+---
+
+## Serviços & Termos de Uso
+
+- **100% Local e Privado:** o Vortex Soundpad não coleta telemetria, não rastreia uso e não envia áudio ou dados pessoais para servidores externos.
+- **Componentes locais:**
+  - `vortex_capture_apo.dll` (Capture APO nativo em `audiodg.exe`, 100% offline).
+  - `WASAPI Process Loopback` (captura de áudio de aplicativos locais sob demanda na aba **App Mic**).
+  - `SQLite` local (`%LOCALAPPDATA%\VortexSoundpad\soundpad.db`).
+  - `yt-dlp` + `ffmpeg` (acionados apenas quando você solicita download de uma URL pública na aba **Mídia**).
+- **Permissões de Administrador:** usadas exclusivamente para instalar ou restaurar o Capture APO no Registro do Windows, totalmente reversível via **"Restaurar Original"**.
+- **Responsabilidade:** o software é distribuído *"como está"* (*AS-IS*) sob a **GNU GPL v3.0**; o usuário é responsável pelo conteúdo reproduzido e pelo respeito a direitos autorais ao importar mídia por URL.
+
+---
+
+## Autor e Créditos
+
+Criado e mantido por **Lucas Maia**:
+
+- **Autor:** Lucas Maia
+- **Discord:** `yLexter`
+- **GitHub:** [github.com/lucasfrmaia/soundpad](https://github.com/lucasfrmaia/soundpad)
+- **Versão atual:** `v1.0.0`
 
 ---
 

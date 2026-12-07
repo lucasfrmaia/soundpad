@@ -20,6 +20,7 @@ export type NavigationTab =
   | "app_bridge"
   | "downloader"
   | "editor"
+  | "tutorial"
   | "settings";
 
 export interface RunningAppInfo {
