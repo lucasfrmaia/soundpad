@@ -21,7 +21,9 @@ import {
   Download,
   Sparkles,
 } from "lucide-react";
+import { RenameSoundModal } from "@/components/audio/RenameSoundModal";
 import { SoundCard } from "@/components/audio/SoundCard";
+import { SoundInfoModal } from "@/components/audio/SoundInfoModal";
 import { LibraryHeader } from "@/components/layout/LibraryHeader";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useI18n } from "@/i18n";
@@ -90,6 +92,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   } = useSoundpadStore();
 
   const [soundPendingDelete, setSoundPendingDelete] =
+    useState<SoundRecord | null>(null);
+  const [soundPendingRename, setSoundPendingRename] =
+    useState<SoundRecord | null>(null);
+  const [soundPendingInfo, setSoundPendingInfo] =
     useState<SoundRecord | null>(null);
 
   const sensors = useSensors(
@@ -289,7 +295,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     onToggleExpandControls={toggleCardControls}
                     onChangeGainAndSpeed={onChangeGainAndSpeed}
                     onEditInWaveform={openInEditor}
-                    onRename={onRenameSound}
+                    onRequestRename={(s) => setSoundPendingRename(s)}
+                    onShowInfo={(s) => setSoundPendingInfo(s)}
                     onRemoveFromLibrary={(s) => onRemoveFromLibrary(s.id)}
                     onDeletePermanently={(s) => setSoundPendingDelete(s)}
                     onOpenLocation={onOpenLocation}
@@ -326,6 +333,19 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           }
         }}
         onCancel={() => setSoundPendingDelete(null)}
+      />
+
+      <RenameSoundModal
+        sound={soundPendingRename}
+        onConfirm={onRenameSound}
+        onCancel={() => setSoundPendingRename(null)}
+      />
+
+      <SoundInfoModal
+        sound={soundPendingInfo}
+        collections={collections}
+        onOpenLocation={onOpenLocation}
+        onClose={() => setSoundPendingInfo(null)}
       />
     </div>
   );

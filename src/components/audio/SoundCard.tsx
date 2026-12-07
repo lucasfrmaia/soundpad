@@ -15,7 +15,7 @@ import {
   Trash2,
   XCircle,
   Check,
-  X,
+  Info,
   FolderPlus,
   Clock,
 } from "lucide-react";
@@ -48,7 +48,8 @@ interface SoundCardProps {
     speed?: number
   ) => void;
   onEditInWaveform: (soundId: string) => void;
-  onRename: (soundId: string, newTitle: string) => void;
+  onRequestRename: (sound: SoundRecord) => void;
+  onShowInfo: (sound: SoundRecord) => void;
   onRemoveFromLibrary: (sound: SoundRecord) => void;
   onDeletePermanently: (sound: SoundRecord) => void;
   onOpenLocation: (soundId: string) => void;
@@ -86,7 +87,8 @@ export const SoundCard: React.FC<SoundCardProps> = ({
   onToggleExpandControls,
   onChangeGainAndSpeed,
   onEditInWaveform,
-  onRename,
+  onRequestRename,
+  onShowInfo,
   onRemoveFromLibrary,
   onDeletePermanently,
   onOpenLocation,
@@ -106,8 +108,6 @@ export const SoundCard: React.FC<SoundCardProps> = ({
   const [menuPosition, setMenuPosition] = useState<React.CSSProperties>({
     visibility: "hidden",
   });
-  const [isRenaming, setIsRenaming] = useState(false);
-  const [renameValue, setRenameValue] = useState(sound.title);
   const [localGain, setLocalGain] = useState(Math.min(2, sound.volume_gain));
   const [localSpeed, setLocalSpeed] = useState(Math.min(2, sound.speed_ratio));
 
@@ -209,12 +209,6 @@ export const SoundCard: React.FC<SoundCardProps> = ({
     Math.abs(localGain - 1) > 0.01 || Math.abs(localSpeed - 1) > 0.01;
   const showActionsAlways = isExpanded || menuOpen || isPlaying || modified;
 
-  const handleRenameSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (renameValue.trim()) onRename(sound.id, renameValue.trim());
-    setIsRenaming(false);
-  };
-
   const changeGain = (value: number) => {
     const pct = Math.max(0, Math.min(200, Math.round(value * 100)));
     const gain = pct / 100;
@@ -310,53 +304,12 @@ export const SoundCard: React.FC<SoundCardProps> = ({
 
           {/* Title & Clock Duration */}
           <div className="min-w-0 flex-1">
-            {isRenaming ? (
-              <form
-                onSubmit={handleRenameSubmit}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => e.stopPropagation()}
-                className="flex items-center gap-1"
-              >
-                <input
-                  aria-label={t("card.renameInput")}
-                  autoFocus
-                  value={renameValue}
-                  onChange={(e) => setRenameValue(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") {
-                      setIsRenaming(false);
-                      setRenameValue(sound.title);
-                    }
-                  }}
-                  className="min-w-0 flex-1 h-7 px-2 rounded-lg bg-app-inset border border-app-accent text-xs font-semibold text-app-text focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  aria-label={t("card.saveName")}
-                  className="p-1 rounded text-app-accent hover:bg-app-accent/15"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label={t("card.cancelRename")}
-                  onClick={() => {
-                    setIsRenaming(false);
-                    setRenameValue(sound.title);
-                  }}
-                  className="p-1 rounded text-app-muted hover:text-app-text"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </form>
-            ) : (
-              <h2
-                title={sound.title}
-                className="text-[13px] font-bold text-app-text truncate leading-snug"
-              >
-                {sound.title}
-              </h2>
-            )}
+            <h2
+              title={sound.title}
+              className="text-[13px] font-bold text-app-text truncate leading-snug"
+            >
+              {sound.title}
+            </h2>
 
             <div className="mt-1 flex items-center gap-2 text-[11px] font-mono text-app-subtle tabular-nums">
               <span className="inline-flex items-center gap-1">
@@ -544,6 +497,18 @@ export const SoundCard: React.FC<SoundCardProps> = ({
           role="menuitem"
           onClick={() => {
             setMenuOpen(false);
+            onShowInfo(sound);
+          }}
+          className="w-full px-3 py-2 flex items-center gap-2.5 text-app-text hover:bg-app-hover"
+        >
+          <Info className="w-3.5 h-3.5 text-app-accent" />
+          <span>{t("card.menu.info")}</span>
+        </button>
+
+        <button
+          role="menuitem"
+          onClick={() => {
+            setMenuOpen(false);
             onEditInWaveform(sound.id);
           }}
           className="w-full px-3 py-2 flex items-center gap-2.5 text-app-text hover:bg-app-hover"
@@ -556,8 +521,7 @@ export const SoundCard: React.FC<SoundCardProps> = ({
           role="menuitem"
           onClick={() => {
             setMenuOpen(false);
-            setRenameValue(sound.title);
-            setIsRenaming(true);
+            onRequestRename(sound);
           }}
           className="w-full px-3 py-2 flex items-center gap-2.5 text-app-text hover:bg-app-hover"
         >
