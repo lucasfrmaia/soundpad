@@ -17,20 +17,30 @@ import {
   Check,
   Mic,
   Languages,
+  Zap,
+  Activity,
+  RotateCcw,
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useI18n } from "@/i18n";
 import {
+  apiGetApoStatus,
   apiGetAudioDevices,
   apiGetInputAudioDevices,
   apiGetVbCableStatus,
+  apiInstallCaptureApo,
+  apiProbeCaptureApo,
   apiSelectOrChangeLibraryFolder,
+  apiUninstallCaptureApo,
   isTauriRuntime,
 } from "@/services/soundpadApi";
 import { useSoundpadStore } from "@/stores/useSoundpadStore";
 import {
+  ApoMicEndpoint,
+  ApoSystemStatus,
   AppSettings,
   AudioDeviceInfo,
+  AudioRoutingMode,
   ClippingPolicy,
   ThemeMode,
   VbCableStatus,
@@ -51,6 +61,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [devices, setDevices] = useState<AudioDeviceInfo[]>([]);
   const [inputDevices, setInputDevices] = useState<AudioDeviceInfo[]>([]);
   const [vbStatus, setVbStatus] = useState<VbCableStatus | null>(null);
+  const [apoStatus, setApoStatus] = useState<ApoSystemStatus | null>(null);
+  const [busyApoGuid, setBusyApoGuid] = useState<string | null>(null);
+  const [probingEndpointId, setProbingEndpointId] = useState<string | null>(
+    null
+  );
   const [loadingDevices, setLoadingDevices] = useState(true);
   const [hasLoadedDevicesOnce, setHasLoadedDevicesOnce] = useState(false);
   const [folderInput, setFolderInput] = useState(settings.library_path || "");
@@ -64,14 +79,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const refreshDevices = useCallback(async () => {
     setLoadingDevices(true);
     try {
-      const [devList, inList, vb] = await Promise.all([
+      const [devList, inList, vb, apo] = await Promise.all([
         apiGetAudioDevices(),
         apiGetInputAudioDevices(),
         apiGetVbCableStatus(),
+        apiGetApoStatus(),
       ]);
       setDevices(devList);
       setInputDevices(inList.filter((d) => !d.is_vb_cable));
       setVbStatus(vb);
+      setApoStatus(apo);
     } catch {
       // ignore
     } finally {
@@ -79,6 +96,99 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setHasLoadedDevicesOnce(true);
     }
   }, []);
+
+  const handleInstallApo = async (ep: ApoMicEndpoint) => {
+    setBusyApoGuid(ep.endpoint_guid);
+    try {
+      const nextStatus = await apiInstallCaptureApo(ep.endpoint_guid);
+      setApoStatus(nextStatus);
+      onUpdateSettings({
+        ...settings,
+        routing_mode: "capture_apo",
+        apo_mic_endpoint_guid: ep.endpoint_guid,
+      });
+      pushNotification({
+        type: "success",
+        title: t("settings.apoInstallSuccessTitle"),
+        message: t("settings.apoInstallSuccessMsg"),
+      });
+      await refreshDevices();
+    } catch (err) {
+      pushNotification({
+        type: "error",
+        title: t("settings.apoInstallError"),
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setBusyApoGuid(null);
+    }
+  };
+
+  const handleUninstallApo = async (ep: ApoMicEndpoint) => {
+    setBusyApoGuid(ep.endpoint_guid);
+    try {
+      const nextStatus = await apiUninstallCaptureApo(ep.endpoint_guid);
+      setApoStatus(nextStatus);
+      const anyInstalled = nextStatus.endpoints.some((e) => e.apo_installed);
+      if (!anyInstalled) {
+        onUpdateSettings({
+          ...settings,
+          routing_mode: "vb_cable",
+          apo_mic_endpoint_guid: null,
+        });
+      }
+      pushNotification({
+        type: "info",
+        title: t("settings.apoUninstallSuccessTitle"),
+        message: ep.name,
+      });
+      await refreshDevices();
+    } catch (err) {
+      pushNotification({
+        type: "error",
+        title: t("settings.apoUninstallError"),
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setBusyApoGuid(null);
+    }
+  };
+
+  const handleProbeApo = async (ep: ApoMicEndpoint) => {
+    setProbingEndpointId(ep.endpoint_id);
+    try {
+      const res = await apiProbeCaptureApo(ep.endpoint_id);
+      if (apoStatus) {
+        setApoStatus({ ...apoStatus, runtime: res.runtime });
+      }
+      if (res.verified) {
+        pushNotification({
+          type: "success",
+          title: t("settings.apoProbeVerifiedTitle"),
+          message: t("settings.apoProbeVerifiedMsg", {
+            sr: res.runtime.apo_sample_rate,
+            ch: res.runtime.apo_channels,
+          }),
+        });
+      } else {
+        pushNotification({
+          type: "warning",
+          title: t("settings.apoProbeFailedTitle"),
+          message: t("settings.apoProbeFailedMsg"),
+        });
+      }
+    } catch (err) {
+      pushNotification({
+        type: "error",
+        title: t("settings.apoProbeError"),
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setProbingEndpointId(null);
+    }
+  };
+
+  const routingMode: AudioRoutingMode = settings.routing_mode || "vb_cable";
 
   useEffect(() => {
     refreshDevices();
@@ -209,7 +319,234 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             )}
           </div>
 
-          {!hasLoadedDevicesOnce ? (
+          {/* Routing Mode Selector: Capture APO (Plug & Play) vs VB-CABLE */}
+          <div className="space-y-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-app-subtle block">
+              {t("settings.routingModeLabel")}
+            </span>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSettings({
+                    ...settings,
+                    routing_mode: "capture_apo",
+                  })
+                }
+                className={`p-3.5 rounded-xl border text-left transition-all flex items-start justify-between gap-2.5 ${
+                  routingMode === "capture_apo"
+                    ? "bg-app-accent/10 border-app-accent shadow-[0_0_18px_rgba(163,230,53,0.08)]"
+                    : "bg-app-inset border-app-border hover:border-app-border-strong"
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Zap className="w-3.5 h-3.5 text-app-accent shrink-0" />
+                    <span className="text-xs font-extrabold text-app-text">
+                      {t("settings.modeApoTitle")}
+                    </span>
+                    <span className="px-1.5 py-[1px] rounded bg-app-accent/20 text-app-accent text-[9px] font-bold uppercase tracking-wider">
+                      {t("settings.modeApoBadge")}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-app-muted mt-1 leading-relaxed">
+                    {t("settings.modeApoDesc")}
+                  </p>
+                </div>
+                {routingMode === "capture_apo" && (
+                  <div className="w-5 h-5 rounded-full bg-app-accent text-black flex items-center justify-center shrink-0 mt-0.5">
+                    <Check className="w-3 h-3 stroke-[3]" />
+                  </div>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSettings({
+                    ...settings,
+                    routing_mode: "vb_cable",
+                  })
+                }
+                className={`p-3.5 rounded-xl border text-left transition-all flex items-start justify-between gap-2.5 ${
+                  routingMode === "vb_cable"
+                    ? "bg-app-card border-app-accent"
+                    : "bg-app-inset border-app-border hover:border-app-border-strong"
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <Radio className="w-3.5 h-3.5 text-app-accent shrink-0" />
+                    <span className="text-xs font-extrabold text-app-text">
+                      {t("settings.modeVbTitle")}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-app-muted mt-1 leading-relaxed">
+                    {t("settings.modeVbDesc")}
+                  </p>
+                </div>
+                {routingMode === "vb_cable" && (
+                  <div className="w-5 h-5 rounded-full bg-app-accent text-black flex items-center justify-center shrink-0 mt-0.5">
+                    <Check className="w-3 h-3 stroke-[3]" />
+                  </div>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* CAPTURE APO PLUG & PLAY PANEL */}
+          {routingMode === "capture_apo" && (
+            <div className="space-y-3 pt-1">
+              <div className="p-3.5 rounded-xl bg-app-inset border border-app-border text-xs text-app-muted leading-relaxed">
+                {t("settings.apoHowItWorks")}
+              </div>
+
+              {apoStatus && !apoStatus.dll_bundled && (
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-xs text-amber-200 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>{t("settings.apoDllMissing")}</span>
+                </div>
+              )}
+
+              {apoStatus &&
+                apoStatus.endpoints.some((e) => e.apo_installed) && (
+                  <div
+                    className={`p-3 rounded-xl border text-xs flex items-center gap-2.5 ${
+                      apoStatus.runtime.bus_connected &&
+                      apoStatus.runtime.apo_active_instances > 0
+                        ? "bg-app-accent/10 border-app-accent/40 text-app-text"
+                        : "bg-app-card border-app-border text-app-muted"
+                    }`}
+                  >
+                    <Activity
+                      className={`w-4 h-4 shrink-0 ${
+                        apoStatus.runtime.bus_connected &&
+                        apoStatus.runtime.apo_active_instances > 0
+                          ? "text-app-accent"
+                          : "text-app-subtle"
+                      }`}
+                    />
+                    <span>
+                      {apoStatus.runtime.bus_connected &&
+                      apoStatus.runtime.apo_active_instances > 0
+                        ? t("settings.apoLiveStatusConnected", {
+                            sr: apoStatus.runtime.apo_sample_rate,
+                            ch: apoStatus.runtime.apo_channels,
+                            instances: apoStatus.runtime.apo_active_instances,
+                          })
+                        : t("settings.apoLiveStatusStandby")}
+                    </span>
+                  </div>
+                )}
+
+              {!hasLoadedDevicesOnce ? (
+                <div className="space-y-2">
+                  {Array.from({ length: 2 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="p-3.5 rounded-xl bg-app-inset border border-app-border animate-pulse space-y-2"
+                    >
+                      <div className="h-3.5 w-1/2 rounded-md bg-app-hover" />
+                      <div className="h-8 w-44 rounded-lg bg-app-card" />
+                    </div>
+                  ))}
+                </div>
+              ) : !apoStatus || apoStatus.endpoints.length === 0 ? (
+                <div className="p-4 rounded-xl bg-app-inset border border-app-border text-xs text-app-muted">
+                  {t("settings.apoNoMics")}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {apoStatus.endpoints.map((ep) => {
+                    const isBusy = busyApoGuid === ep.endpoint_guid;
+                    const isProbing = probingEndpointId === ep.endpoint_id;
+                    return (
+                      <div
+                        key={ep.endpoint_guid}
+                        className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 transition-all ${
+                          ep.apo_installed
+                            ? "bg-app-card border-app-accent/60"
+                            : "bg-app-inset border-app-border"
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <Mic className="w-3.5 h-3.5 text-app-accent shrink-0" />
+                            <span className="text-xs font-bold text-app-text truncate">
+                              {ep.name}
+                            </span>
+                            {ep.is_default && (
+                              <span className="px-1.5 py-[1px] rounded bg-app-hover border border-app-border text-[9px] font-semibold text-app-muted uppercase">
+                                {t("settings.apoDefaultBadge")}
+                              </span>
+                            )}
+                            {ep.apo_installed && (
+                              <span className="px-1.5 py-[1px] rounded bg-app-accent/18 border border-app-accent/45 text-[9px] font-bold text-app-accent uppercase">
+                                {t("settings.apoInstalledBadge")}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[10px] font-mono text-app-subtle block mt-0.5 truncate">
+                            {ep.endpoint_guid}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {ep.apo_installed ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isBusy || isProbing}
+                                onClick={() => handleProbeApo(ep)}
+                                className="h-8 px-3 rounded-lg bg-app-accent-bright hover:brightness-105 text-[#090c05] font-extrabold text-xs flex items-center gap-1.5 shadow-lime disabled:opacity-50"
+                              >
+                                <Activity className="w-3.5 h-3.5" />
+                                <span>
+                                  {isProbing
+                                    ? t("settings.apoTestingBtn")
+                                    : t("settings.apoTestBtn")}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy || isProbing}
+                                onClick={() => handleUninstallApo(ep)}
+                                className="h-8 px-3 rounded-lg bg-app-inset hover:bg-red-500/15 border border-app-border hover:border-red-500/40 text-xs font-semibold text-app-muted hover:text-red-300 flex items-center gap-1.5 disabled:opacity-50 transition-colors"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                <span>
+                                  {isBusy
+                                    ? t("settings.apoUninstallingBtn")
+                                    : t("settings.apoUninstallBtn")}
+                                </span>
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isBusy || !apoStatus.dll_bundled}
+                              onClick={() => handleInstallApo(ep)}
+                              className="h-8 px-3.5 rounded-lg bg-app-accent-bright hover:brightness-105 text-[#090c05] font-extrabold text-xs flex items-center gap-1.5 shadow-lime disabled:opacity-45"
+                            >
+                              <Zap className="w-3.5 h-3.5" />
+                              <span>
+                                {isBusy
+                                  ? t("settings.apoInstallingBtn")
+                                  : t("settings.apoInstallBtn")}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* VB-CABLE CLASSIC PANEL */}
+          {routingMode === "vb_cable" && (!hasLoadedDevicesOnce ? (
             <div className="p-3.5 rounded-xl bg-app-inset border border-app-border animate-pulse space-y-2">
               <div className="h-3.5 w-48 rounded-md bg-app-hover" />
               <div className="h-2.5 w-5/6 rounded-md bg-app-card" />
@@ -260,9 +597,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   )}
               </div>
             )
-          )}
+          ))}
 
-          {/* Output Hardware Endpoint Cards */}
+          {/* Output Hardware Endpoint Cards (VB-CABLE mode only) */}
+          {routingMode === "vb_cable" && (
           <div className="space-y-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-app-subtle block">
               {t("settings.primaryOutputLabel")}
@@ -329,6 +667,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             )}
           </div>
+          )}
 
           <div className="pt-3 border-t border-app-border">
             <div className="flex items-center justify-between gap-4 mb-2">
@@ -374,7 +713,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          {/* Physical Microphone Passthrough into VB-CABLE */}
+          {/* Physical Microphone Passthrough into VB-CABLE (only needed in VB-CABLE mode) */}
+          {routingMode === "vb_cable" && (
           <div className="pt-3 border-t border-app-border space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -520,6 +860,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             )}
           </div>
+          )}
 
           {/* Local Monitoring Switch & Endpoint */}
           <div className="pt-3 border-t border-app-border space-y-3">

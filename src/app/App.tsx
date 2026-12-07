@@ -346,6 +346,8 @@ export const App: React.FC = () => {
     start_with_windows: false,
     minimize_to_tray: false,
     language: "pt-BR",
+    routing_mode: "vb_cable",
+    apo_mic_endpoint_guid: null,
     output_device_name: null,
     monitor_device_name: null,
     enable_local_monitoring: true,
@@ -368,7 +370,9 @@ export const App: React.FC = () => {
     activeOutputDevice ||
     effectiveSettings.output_device_name ||
     "CABLE Input (VB-Audio Virtual Cable)";
+  const isCaptureApoMode = effectiveSettings.routing_mode === "capture_apo";
   const isVbCable =
+    isCaptureApoMode ||
     outputLabel.toLowerCase().includes("cable") ||
     outputLabel.toLowerCase().includes("vb-audio");
 

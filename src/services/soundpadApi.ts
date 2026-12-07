@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
+  ApoProbeResult,
+  ApoSystemStatus,
   AppCaptureStatus,
   AppSettings,
   AudioDeviceInfo,
@@ -40,6 +42,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   start_with_windows: false,
   minimize_to_tray: false,
   language: "pt-BR",
+  routing_mode: "vb_cable",
+  apo_mic_endpoint_guid: null,
   output_device_name: null,
   monitor_device_name: null,
   enable_local_monitoring: true,
@@ -1131,6 +1135,65 @@ export async function apiGetVbCableStatus(): Promise<VbCableStatus> {
     default_output_device: def,
     diagnostic_message:
       "Roteamento pronto para CABLE Input (VB-Audio Virtual Cable) @ 48000 Hz. No Discord, selecione 'CABLE Output' como Dispositivo de Entrada.",
+  };
+}
+
+export async function apiGetApoStatus(): Promise<ApoSystemStatus> {
+  if (isTauriRuntime()) {
+    return invoke<ApoSystemStatus>("get_apo_status");
+  }
+  return {
+    dll_bundled: false,
+    dll_installed: false,
+    com_registered: false,
+    endpoints: [],
+    runtime: {
+      bus_connected: false,
+      apo_active_instances: 0,
+      apo_sample_rate: 0,
+      apo_channels: 0,
+      apo_heartbeat: 0,
+    },
+  };
+}
+
+export async function apiInstallCaptureApo(
+  endpointGuid: string
+): Promise<ApoSystemStatus> {
+  if (isTauriRuntime()) {
+    return invoke<ApoSystemStatus>("install_capture_apo", {
+      endpointGuid,
+    });
+  }
+  return apiGetApoStatus();
+}
+
+export async function apiUninstallCaptureApo(
+  endpointGuid: string
+): Promise<ApoSystemStatus> {
+  if (isTauriRuntime()) {
+    return invoke<ApoSystemStatus>("uninstall_capture_apo", {
+      endpointGuid,
+    });
+  }
+  return apiGetApoStatus();
+}
+
+export async function apiProbeCaptureApo(
+  endpointId: string
+): Promise<ApoProbeResult> {
+  if (isTauriRuntime()) {
+    return invoke<ApoProbeResult>("probe_capture_apo", { endpointId });
+  }
+  return {
+    verified: false,
+    runtime: {
+      bus_connected: false,
+      apo_active_instances: 0,
+      apo_sample_rate: 0,
+      apo_channels: 0,
+      apo_heartbeat: 0,
+    },
   };
 }
 

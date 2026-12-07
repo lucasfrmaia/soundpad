@@ -3,6 +3,11 @@ use std::process::Command;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::audio::apo_bridge::{probe_apo_on_endpoint, ApoRuntimeTelemetry};
+use crate::audio::apo_installer::{
+    inspect_apo_status, request_elevated_apo_install, request_elevated_apo_uninstall,
+    ApoSystemStatus,
+};
 use crate::audio::app_capture::{
     list_running_audio_apps as enumerate_running_apps, AppCaptureStatus, RunningAppInfo,
 };
@@ -409,6 +414,86 @@ pub async fn get_vb_cable_status(state: State<'_, AppState>) -> AppResult<VbCabl
     })
     .await
     .map_err(|e| AppError::AudioDevice(format!("Falha ao inspecionar VB-CABLE: {e}")))?
+}
+
+// ---------------------------------------------------------------------------
+// Native Windows Capture APO (Plug-and-Play Mic Injection without VB-CABLE)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ApoProbeResult {
+    pub verified: bool,
+    pub runtime: ApoRuntimeTelemetry,
+}
+
+#[tauri::command]
+pub async fn get_apo_status() -> AppResult<ApoSystemStatus> {
+    tauri::async_runtime::spawn_blocking(inspect_apo_status)
+        .await
+        .map_err(|e| AppError::AudioDevice(format!("Falha ao inspecionar Capture APO: {e}")))?
+}
+
+#[tauri::command]
+pub async fn install_capture_apo(
+    state: State<'_, AppState>,
+    endpoint_guid: String,
+) -> AppResult<ApoSystemStatus> {
+    let db = state.db.clone();
+    let engine = state.engine.clone();
+    let guid_clone = endpoint_guid.clone();
+    let status = tauri::async_runtime::spawn_blocking(move || {
+        let status = request_elevated_apo_install(&guid_clone)?;
+        // Auto-switch app to Capture APO mode and re-open streams after Audiosrv restart
+        let mut settings = db.load_settings()?;
+        settings.routing_mode = crate::settings::AudioRoutingMode::CaptureApo;
+        settings.apo_mic_endpoint_guid = Some(guid_clone);
+        db.save_settings(&settings)?;
+        engine.apply_settings(&settings);
+        engine.force_reconfigure();
+        Ok::<ApoSystemStatus, AppError>(status)
+    })
+    .await
+    .map_err(|e| AppError::AudioDevice(format!("Falha ao instalar Capture APO: {e}")))??;
+
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn uninstall_capture_apo(
+    state: State<'_, AppState>,
+    endpoint_guid: String,
+) -> AppResult<ApoSystemStatus> {
+    let db = state.db.clone();
+    let engine = state.engine.clone();
+    let guid_clone = endpoint_guid.clone();
+    let status = tauri::async_runtime::spawn_blocking(move || {
+        let status = request_elevated_apo_uninstall(&guid_clone)?;
+        let any_left = status.endpoints.iter().any(|e| e.apo_installed);
+        let mut settings = db.load_settings()?;
+        if !any_left {
+            settings.routing_mode = crate::settings::AudioRoutingMode::VbCable;
+            settings.apo_mic_endpoint_guid = None;
+            db.save_settings(&settings)?;
+            engine.apply_settings(&settings);
+        }
+        engine.force_reconfigure();
+        Ok::<ApoSystemStatus, AppError>(status)
+    })
+    .await
+    .map_err(|e| AppError::AudioDevice(format!("Falha ao desinstalar Capture APO: {e}")))??;
+
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn probe_capture_apo(endpoint_id: String) -> AppResult<ApoProbeResult> {
+    tauri::async_runtime::spawn_blocking(move || {
+        probe_apo_on_endpoint(&endpoint_id)
+            .map(|(verified, runtime)| ApoProbeResult { verified, runtime })
+            .map_err(AppError::AudioDevice)
+    })
+    .await
+    .map_err(|e| AppError::AudioDevice(format!("Falha ao testar Capture APO: {e}")))?
 }
 
 // ---------------------------------------------------------------------------

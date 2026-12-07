@@ -1,0 +1,4 @@
+LIBRARY vortex_capture_apo
+EXPORTS
+    DllCanUnloadNow PRIVATE
+    DllGetClassObject PRIVATE

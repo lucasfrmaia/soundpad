@@ -1,3 +1,5 @@
+pub mod apo_bridge;
+pub mod apo_installer;
 pub mod app_capture;
 pub mod decoder;
 pub mod effects;

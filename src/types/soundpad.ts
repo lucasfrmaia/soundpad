@@ -1,5 +1,6 @@
 export type ThemeMode = "dark" | "light" | "system";
 export type ClippingPolicy = "soft_limiter" | "hard_clamp" | "auto_normalize";
+export type AudioRoutingMode = "vb_cable" | "capture_apo";
 
 export type SortMode =
   | "custom_order"
@@ -77,6 +78,8 @@ export interface AppSettings {
   start_with_windows: boolean;
   minimize_to_tray: boolean;
   language: string;
+  routing_mode?: AudioRoutingMode;
+  apo_mic_endpoint_guid?: string | null;
   output_device_name: string | null;
   monitor_device_name: string | null;
   enable_local_monitoring: boolean;
@@ -110,6 +113,35 @@ export interface VbCableStatus {
   diagnostic_message: string;
   windows_listen_conflict?: boolean;
   windows_listen_mic_name?: string | null;
+}
+
+export interface ApoMicEndpoint {
+  endpoint_id: string;
+  endpoint_guid: string;
+  name: string;
+  is_default: boolean;
+  apo_installed: boolean;
+}
+
+export interface ApoRuntimeTelemetry {
+  bus_connected: boolean;
+  apo_active_instances: number;
+  apo_sample_rate: number;
+  apo_channels: number;
+  apo_heartbeat: number;
+}
+
+export interface ApoSystemStatus {
+  dll_bundled: boolean;
+  dll_installed: boolean;
+  com_registered: boolean;
+  endpoints: ApoMicEndpoint[];
+  runtime: ApoRuntimeTelemetry;
+}
+
+export interface ApoProbeResult {
+  verified: boolean;
+  runtime: ApoRuntimeTelemetry;
 }
 
 export interface PlaybackVoiceStatus {

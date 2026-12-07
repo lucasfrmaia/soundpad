@@ -33,7 +33,8 @@
       "icons/icon.ico"
     ],
     "resources": [
-      "resources/bin/yt-dlp.exe"
+      "resources/bin/yt-dlp.exe",
+      "resources/bin/vortex_capture_apo.dll"
     ]
   }
 }

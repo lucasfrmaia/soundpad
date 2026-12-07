@@ -1,10 +1,11 @@
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, SampleFormat, Stream, StreamConfig};
 use parking_lot::Mutex;
 
+use crate::audio::apo_bridge::ApoSharedBusWriter;
 use crate::audio::mixer::AudioMixer;
 use crate::devices::is_vb_cable_device_name;
 use crate::errors::{AppError, AppResult};
@@ -152,6 +153,257 @@ pub fn find_input_mic_device(device_name: Option<&str>) -> Option<(Device, Strin
     }
 
     None
+}
+
+/// Finds local headphone/speaker device for Capture APO mode (explicitly avoids VB-CABLE!).
+pub fn find_headphone_output_device(device_name: Option<&str>) -> AppResult<(Device, String)> {
+    if let Some((dev, name)) = find_monitor_output_device(device_name, "__none__") {
+        return Ok((dev, name));
+    }
+    find_primary_output_device(None)
+}
+
+/// Renders one block in Capture APO Plug-and-Play mode:
+/// - Pushes Soundpad + App Mic audio into Global\VortexSoundpadApoBusV1 (injected into real physical mic!)
+/// - Writes ONLY Soundpad audio scaled by `monitor_gain` to local headphones (or silence if monitoring off).
+#[inline]
+fn render_apo_block(
+    frames: usize,
+    sample_rate: u32,
+    mixer: &Arc<Mutex<AudioMixer>>,
+    monitor_enabled: &Arc<AtomicBool>,
+    monitor_gain_bits: &Arc<AtomicU32>,
+    app_queue: &Option<Arc<Mutex<VecDeque<f32>>>>,
+    app_gain_bits: &Arc<AtomicU32>,
+    apo_writer: &mut ApoSharedBusWriter,
+    silent_tail_frames: &mut usize,
+    soundpad_buf: &mut Vec<f32>,
+    apo_buf: &mut Vec<f32>,
+) {
+    soundpad_buf.resize(frames * 2, 0.0);
+    soundpad_buf.fill(0.0);
+
+    if let Some(mut m) = mixer.try_lock() {
+        m.render_stereo_block(soundpad_buf);
+    }
+
+    apo_buf.clear();
+    apo_buf.extend_from_slice(soundpad_buf);
+
+    // Mix live captured App Mic audio (e.g. Opera/Spotify) into APO bus ONLY (never into headphones!)
+    if let Some(ref aq) = app_queue {
+        let app_gain = f32::from_bits(app_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 2.0);
+        if app_gain > 0.001 {
+            if let Some(mut q) = aq.try_lock() {
+                for f in 0..frames {
+                    let al = q.pop_front().unwrap_or(0.0) * app_gain;
+                    let ar = q.pop_front().unwrap_or(0.0) * app_gain;
+                    let idx = f * 2;
+                    apo_buf[idx] += al;
+                    apo_buf[idx + 1] += ar;
+                }
+            }
+        }
+    }
+
+    let mut peak = 0.0f32;
+    for s in apo_buf.iter_mut() {
+        if s.abs() > 0.95 {
+            *s = s.tanh();
+        }
+        let a = s.abs();
+        if a > peak {
+            peak = a;
+        }
+    }
+
+    let max_tail = (sample_rate as usize) / 6; // ~166ms clean silence tail before idling APO
+    if peak > 1e-6 {
+        *silent_tail_frames = 0;
+        apo_writer.push_stereo_block(apo_buf, sample_rate);
+    } else if *silent_tail_frames < max_tail {
+        *silent_tail_frames += frames;
+        apo_writer.push_stereo_block(apo_buf, sample_rate);
+    } else {
+        apo_writer.set_idle();
+    }
+
+    // Apply local headphone monitoring toggle & independent monitor volume (Soundpad audio only)
+    if !monitor_enabled.load(Ordering::Relaxed) {
+        soundpad_buf.fill(0.0);
+    } else {
+        let gain = f32::from_bits(monitor_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 2.0);
+        if gain <= 0.001 {
+            soundpad_buf.fill(0.0);
+        } else if (gain - 1.0).abs() > 0.001 {
+            for s in soundpad_buf.iter_mut() {
+                let scaled = *s * gain;
+                *s = if scaled.abs() > 0.95 {
+                    scaled.tanh()
+                } else {
+                    scaled
+                };
+            }
+        }
+    }
+}
+
+/// Builds the host output stream for Capture APO Plug-and-Play mode (runs on local headphones/speakers,
+/// pushing Soundpad + App Mic directly into the Windows Capture APO shared-memory bus).
+pub fn build_apo_host_stream(
+    device: &Device,
+    mixer: Arc<Mutex<AudioMixer>>,
+    monitor_enabled: Arc<AtomicBool>,
+    monitor_gain_bits: Arc<AtomicU32>,
+    app_queue: Option<Arc<Mutex<VecDeque<f32>>>>,
+    app_gain_bits: Arc<AtomicU32>,
+) -> AppResult<(Stream, u32)> {
+    let supported_cfg = device
+        .default_output_config()
+        .map_err(|e| AppError::AudioDevice(format!("Configuração de saída APO inválida: {e}")))?;
+
+    let sample_rate = supported_cfg.sample_rate().0;
+    let channels = supported_cfg.channels() as usize;
+    let sample_format = supported_cfg.sample_format();
+    let config: StreamConfig = supported_cfg.into();
+
+    let err_fn = |err| {
+        eprintln!("[Vortex APO] Aviso no stream de host APO: {err}");
+    };
+
+    let stream = match sample_format {
+        SampleFormat::F32 => {
+            let mut soundpad_buf = Vec::<f32>::with_capacity(4096);
+            let mut apo_buf = Vec::<f32>::with_capacity(4096);
+            let mut apo_writer = ApoSharedBusWriter::new();
+            let mut silent_tail = usize::MAX / 2;
+            device
+                .build_output_stream(
+                    &config,
+                    move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
+                        let frames = data.len() / channels.max(1);
+                        render_apo_block(
+                            frames,
+                            sample_rate,
+                            &mixer,
+                            &monitor_enabled,
+                            &monitor_gain_bits,
+                            &app_queue,
+                            &app_gain_bits,
+                            &mut apo_writer,
+                            &mut silent_tail,
+                            &mut soundpad_buf,
+                            &mut apo_buf,
+                        );
+                        write_stereo_to_device_channels_f32(&soundpad_buf, data, channels);
+                    },
+                    err_fn,
+                    None,
+                )
+                .map_err(|e| AppError::AudioDevice(format!("Falha ao iniciar stream APO F32: {e}")))?
+        }
+        SampleFormat::I16 => {
+            let mut soundpad_buf = Vec::<f32>::with_capacity(4096);
+            let mut apo_buf = Vec::<f32>::with_capacity(4096);
+            let mut apo_writer = ApoSharedBusWriter::new();
+            let mut silent_tail = usize::MAX / 2;
+            device
+                .build_output_stream(
+                    &config,
+                    move |data: &mut [i16], _: &cpal::OutputCallbackInfo| {
+                        let frames = data.len() / channels.max(1);
+                        render_apo_block(
+                            frames,
+                            sample_rate,
+                            &mixer,
+                            &monitor_enabled,
+                            &monitor_gain_bits,
+                            &app_queue,
+                            &app_gain_bits,
+                            &mut apo_writer,
+                            &mut silent_tail,
+                            &mut soundpad_buf,
+                            &mut apo_buf,
+                        );
+                        write_stereo_to_device_channels_i16(&soundpad_buf, data, channels);
+                    },
+                    err_fn,
+                    None,
+                )
+                .map_err(|e| AppError::AudioDevice(format!("Falha ao iniciar stream APO I16: {e}")))?
+        }
+        SampleFormat::I32 => {
+            let mut soundpad_buf = Vec::<f32>::with_capacity(4096);
+            let mut apo_buf = Vec::<f32>::with_capacity(4096);
+            let mut apo_writer = ApoSharedBusWriter::new();
+            let mut silent_tail = usize::MAX / 2;
+            device
+                .build_output_stream(
+                    &config,
+                    move |data: &mut [i32], _: &cpal::OutputCallbackInfo| {
+                        let frames = data.len() / channels.max(1);
+                        render_apo_block(
+                            frames,
+                            sample_rate,
+                            &mixer,
+                            &monitor_enabled,
+                            &monitor_gain_bits,
+                            &app_queue,
+                            &app_gain_bits,
+                            &mut apo_writer,
+                            &mut silent_tail,
+                            &mut soundpad_buf,
+                            &mut apo_buf,
+                        );
+                        write_stereo_to_device_channels_i32(&soundpad_buf, data, channels);
+                    },
+                    err_fn,
+                    None,
+                )
+                .map_err(|e| AppError::AudioDevice(format!("Falha ao iniciar stream APO I32: {e}")))?
+        }
+        SampleFormat::U16 => {
+            let mut soundpad_buf = Vec::<f32>::with_capacity(4096);
+            let mut apo_buf = Vec::<f32>::with_capacity(4096);
+            let mut apo_writer = ApoSharedBusWriter::new();
+            let mut silent_tail = usize::MAX / 2;
+            device
+                .build_output_stream(
+                    &config,
+                    move |data: &mut [u16], _: &cpal::OutputCallbackInfo| {
+                        let frames = data.len() / channels.max(1);
+                        render_apo_block(
+                            frames,
+                            sample_rate,
+                            &mixer,
+                            &monitor_enabled,
+                            &monitor_gain_bits,
+                            &app_queue,
+                            &app_gain_bits,
+                            &mut apo_writer,
+                            &mut silent_tail,
+                            &mut soundpad_buf,
+                            &mut apo_buf,
+                        );
+                        write_stereo_to_device_channels_u16(&soundpad_buf, data, channels);
+                    },
+                    err_fn,
+                    None,
+                )
+                .map_err(|e| AppError::AudioDevice(format!("Falha ao iniciar stream APO U16: {e}")))?
+        }
+        other => {
+            return Err(AppError::AudioDevice(format!(
+                "Formato de saída APO não suportado: {other:?}"
+            )))
+        }
+    };
+
+    stream
+        .play()
+        .map_err(|e| AppError::AudioDevice(format!("Não foi possível ativar stream APO: {e}")))?;
+
+    Ok((stream, sample_rate))
 }
 
 /// Renders one block from Soundpad mixer, pushes clean soundpad audio to `monitor_queue` (if any),

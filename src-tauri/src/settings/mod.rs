@@ -20,12 +20,20 @@ pub enum ThemeMode {
     System,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ClippingPolicy {
     SoftLimiter,
     HardClamp,
     AutoNormalize,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioRoutingMode {
+    #[default]
+    VbCable,
+    CaptureApo,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,7 +44,11 @@ pub struct AppSettings {
     pub minimize_to_tray: bool,
     pub language: String,
 
-    // Audio & VB-CABLE Routing
+    // Audio & Routing (VB-CABLE or Native Capture APO Plug-and-Play)
+    #[serde(default)]
+    pub routing_mode: AudioRoutingMode,
+    #[serde(default)]
+    pub apo_mic_endpoint_guid: Option<String>,
     pub output_device_name: Option<String>,
     pub monitor_device_name: Option<String>,
     pub enable_local_monitoring: bool,
@@ -69,6 +81,8 @@ impl Default for AppSettings {
             start_with_windows: false,
             minimize_to_tray: false,
             language: "pt-BR".to_string(),
+            routing_mode: AudioRoutingMode::VbCable,
+            apo_mic_endpoint_guid: None,
             output_device_name: None,
             monitor_device_name: None,
             enable_local_monitoring: true,
