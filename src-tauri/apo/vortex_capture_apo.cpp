@@ -1,9 +1,10 @@
 // Vortex Soundpad — Native Windows Capture APO (Audio Processing Object)
 // License: GNU General Public License v3.0 (GPL-3.0-or-later)
 //
-// In-place Stream Effect (SFX) Capture APO that injects audio from Vortex Soundpad
-// into a real physical Windows microphone via a lock-free SPMC broadcast ring buffer
-// in Global Shared Memory (Global\VortexSoundpadApoBusV1).
+// In-place Stream Effect (SFX) Capture APO with full COM Aggregation support
+// (required by Windows audiodg.exe!) that injects audio from Vortex Soundpad
+// into a real physical Windows microphone via a lock-free SPMC broadcast ring
+// buffer in Global Shared Memory (Global\VortexSoundpadApoBusV1).
 //
 // Zero heap allocations, zero locks, zero syscalls inside APOProcess() (RT thread safe).
 
@@ -262,7 +263,7 @@ static HANDLE open_or_create_shared_bus(VortexApoSharedBus** outView) {
 }
 
 // ============================================================================
-// VortexCaptureAPO COM Class
+// VortexCaptureAPO COM Class (Supports COM Aggregation for Windows audiodg.exe!)
 // ============================================================================
 
 class VortexCaptureAPO final
@@ -271,8 +272,28 @@ class VortexCaptureAPO final
     , public IAudioProcessingObjectConfiguration
     , public IAudioSystemEffects2 {
 public:
-    VortexCaptureAPO()
-        : m_refCount(1)
+    // Non-delegating IUnknown inner object required for standard Win32 COM Aggregation
+    class NonDelegatingUnknown final : public IUnknown {
+    public:
+        explicit NonDelegatingUnknown(VortexCaptureAPO* owner) : m_owner(owner) {}
+
+        HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override {
+            return m_owner->NonDelegatingQueryInterface(riid, ppvObject);
+        }
+        ULONG STDMETHODCALLTYPE AddRef() override {
+            return m_owner->NonDelegatingAddRef();
+        }
+        ULONG STDMETHODCALLTYPE Release() override {
+            return m_owner->NonDelegatingRelease();
+        }
+    private:
+        VortexCaptureAPO* m_owner;
+    };
+
+    explicit VortexCaptureAPO(IUnknown* pUnkOuter)
+        : m_innerUnknown(this)
+        , m_pUnkOuter(pUnkOuter ? pUnkOuter : static_cast<IUnknown*>(&m_innerUnknown))
+        , m_refCount(1)
         , m_locked(false)
         , m_sampleRate(48000)
         , m_channels(1)
@@ -283,7 +304,7 @@ public:
         , m_prevL(0.0f)
         , m_prevR(0.0f) {
         InterlockedIncrement(&g_dllRefCount);
-        apo_trace("VortexCaptureAPO::ctor");
+        apo_trace(pUnkOuter ? "VortexCaptureAPO::ctor (aggregated)" : "VortexCaptureAPO::ctor (standalone)");
     }
 
     ~VortexCaptureAPO() {
@@ -291,12 +312,22 @@ public:
         InterlockedDecrement(&g_dllRefCount);
     }
 
-    // ---- IUnknown ----
-    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override {
+    IUnknown* GetNonDelegatingUnknown() {
+        return &m_innerUnknown;
+    }
+
+    // ---- Non-Delegating IUnknown (called by outer aggregator or when standalone) ----
+    HRESULT NonDelegatingQueryInterface(REFIID riid, void** ppvObject) {
         if (!ppvObject) return E_POINTER;
         *ppvObject = nullptr;
 
-        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, __uuidof(IAudioProcessingObject))) {
+        if (IsEqualIID(riid, IID_IUnknown)) {
+            *ppvObject = static_cast<IUnknown*>(&m_innerUnknown);
+            NonDelegatingAddRef();
+            return S_OK;
+        }
+
+        if (IsEqualIID(riid, __uuidof(IAudioProcessingObject))) {
             *ppvObject = static_cast<IAudioProcessingObject*>(this);
         } else if (IsEqualIID(riid, __uuidof(IAudioProcessingObjectRT))) {
             *ppvObject = static_cast<IAudioProcessingObjectRT*>(this);
@@ -310,20 +341,34 @@ public:
             return E_NOINTERFACE;
         }
 
-        AddRef();
+        // Delegate AddRef to outer unknown per COM Aggregation spec
+        m_pUnkOuter->AddRef();
         return S_OK;
     }
 
-    ULONG STDMETHODCALLTYPE AddRef() override {
+    ULONG NonDelegatingAddRef() {
         return static_cast<ULONG>(InterlockedIncrement(&m_refCount));
     }
 
-    ULONG STDMETHODCALLTYPE Release() override {
+    ULONG NonDelegatingRelease() {
         ULONG ref = static_cast<ULONG>(InterlockedDecrement(&m_refCount));
         if (ref == 0) {
             delete this;
         }
         return ref;
+    }
+
+    // ---- Delegating IUnknown (exposed on all APO interfaces) ----
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override {
+        return m_pUnkOuter->QueryInterface(riid, ppvObject);
+    }
+
+    ULONG STDMETHODCALLTYPE AddRef() override {
+        return m_pUnkOuter->AddRef();
+    }
+
+    ULONG STDMETHODCALLTYPE Release() override {
+        return m_pUnkOuter->Release();
     }
 
     // ---- IAudioProcessingObject ----
@@ -628,7 +673,6 @@ private:
             return APOERR_FORMAT_NOT_SUPPORTED;
         }
 
-        // Determine target channels / sample rate (must match pOppositeFormat when provided)
         WORD targetCh = reqWf->nChannels;
         DWORD targetSr = reqWf->nSamplesPerSec;
         DWORD targetMask = 0;
@@ -658,7 +702,6 @@ private:
             return S_OK;
         }
 
-        // Negotiate 32-bit IEEE Float (S_FALSE instructs Windows Audio Engine to convert PCM -> Float32)
         auto* floatFmt = new (std::nothrow) VortexFloatAudioMediaType(targetCh, targetSr, targetMask);
         if (!floatFmt) return E_OUTOFMEMORY;
         *ppSupportedFormat = floatFmt;
@@ -686,6 +729,8 @@ private:
         }
     }
 
+    NonDelegatingUnknown m_innerUnknown;
+    IUnknown* m_pUnkOuter;
     volatile LONG m_refCount;
     bool m_locked;
     uint32_t m_sampleRate;
@@ -741,13 +786,19 @@ public:
         void** ppvObject) override {
         if (!ppvObject) return E_POINTER;
         *ppvObject = nullptr;
-        if (pUnkOuter != nullptr) return CLASS_E_NOAGGREGATION;
 
-        auto* apo = new (std::nothrow) VortexCaptureAPO();
+        // Per COM Aggregation rules, when aggregated (pUnkOuter != nullptr),
+        // the caller MUST request IID_IUnknown.
+        if (pUnkOuter != nullptr && !IsEqualIID(riid, IID_IUnknown)) {
+            apo_trace("CreateInstance rejected: aggregated request for non-IUnknown");
+            return CLASS_E_NOAGGREGATION;
+        }
+
+        auto* apo = new (std::nothrow) VortexCaptureAPO(pUnkOuter);
         if (!apo) return E_OUTOFMEMORY;
 
-        HRESULT hr = apo->QueryInterface(riid, ppvObject);
-        apo->Release();
+        HRESULT hr = apo->NonDelegatingQueryInterface(riid, ppvObject);
+        apo->NonDelegatingRelease();
         return hr;
     }
 
