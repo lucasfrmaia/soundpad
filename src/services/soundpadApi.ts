@@ -15,7 +15,6 @@ import {
   RunningAppInfo,
   SoundRecord,
   TimelineClip,
-  VbCableStatus,
 } from "@/types/soundpad";
 import {
   assembleTimelineChannels,
@@ -42,15 +41,10 @@ const DEFAULT_SETTINGS: AppSettings = {
   start_with_windows: false,
   minimize_to_tray: false,
   language: "pt-BR",
-  routing_mode: "vb_cable",
   apo_mic_endpoint_guid: null,
-  output_device_name: null,
   monitor_device_name: null,
   enable_local_monitoring: true,
   monitor_volume: 1.0,
-  input_mic_device_name: null,
-  enable_mic_passthrough: true,
-  mic_volume: 1.0,
   master_volume: 1.0,
   allow_concurrent_playback: false,
   max_concurrent_voices: 8,
@@ -504,7 +498,9 @@ class LocalAudioRuntime {
       active_voices: voices,
       finished_sound_ids: finished,
       active_output_device:
-        settings.output_device_name || "CABLE Input (VB-Audio Virtual Cable)",
+        settings.monitor_device_name
+          ? `Capture APO (Plug & Play) • ${settings.monitor_device_name}`
+          : "Capture APO (Plug & Play)",
       sample_rate: ctx?.sampleRate || 48000,
     };
   }
@@ -1085,57 +1081,14 @@ export async function apiGetAudioDevices(): Promise<AudioDeviceInfo[]> {
   }
   return [
     {
-      id: "CABLE Input (VB-Audio Virtual Cable)",
-      name: "CABLE Input (VB-Audio Virtual Cable)",
-      is_default: false,
-      is_vb_cable: true,
-      sample_rate: 48000,
-      channels: 2,
-      status: "ready",
-    },
-    {
       id: "Alto-falantes / Headphones (Realtek High Definition Audio)",
       name: "Alto-falantes / Headphones (Realtek High Definition Audio)",
       is_default: true,
-      is_vb_cable: false,
       sample_rate: 48000,
       channels: 2,
       status: "ready",
     },
   ];
-}
-
-export async function apiGetInputAudioDevices(): Promise<AudioDeviceInfo[]> {
-  if (isTauriRuntime()) {
-    return invoke<AudioDeviceInfo[]>("get_input_audio_devices");
-  }
-  return [
-    {
-      id: "Microfone (USB Audio)",
-      name: "Microfone (USB Audio)",
-      is_default: true,
-      is_vb_cable: false,
-      sample_rate: 48000,
-      channels: 1,
-      status: "ready",
-    },
-  ];
-}
-
-export async function apiGetVbCableStatus(): Promise<VbCableStatus> {
-  if (isTauriRuntime()) {
-    return invoke<VbCableStatus>("get_vb_cable_status");
-  }
-  const devs = await apiGetAudioDevices();
-  const cable = devs.find((d) => d.is_vb_cable) || null;
-  const def = devs.find((d) => d.is_default) || null;
-  return {
-    detected: Boolean(cable),
-    cable_input_device: cable,
-    default_output_device: def,
-    diagnostic_message:
-      "Roteamento pronto para CABLE Input (VB-Audio Virtual Cable) @ 48000 Hz. No Discord, selecione 'CABLE Output' como Dispositivo de Entrada.",
-  };
 }
 
 export async function apiGetApoStatus(): Promise<ApoSystemStatus> {

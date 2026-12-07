@@ -62,7 +62,7 @@ export const useSoundpadStore = create<SoundpadUIState>((set) => ({
   selectedSoundId: null,
   expandedCardIds: {},
   activeVoices: {},
-  activeOutputDevice: "CABLE Input (VB-Audio Virtual Cable)",
+  activeOutputDevice: "Capture APO (Plug & Play)",
   appCaptureStatus: {
     active: false,
     pid: null,

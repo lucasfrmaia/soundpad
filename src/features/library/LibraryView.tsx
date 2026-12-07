@@ -35,7 +35,7 @@ interface LibraryViewProps {
   sounds: SoundRecord[];
   collections: CollectionRecord[];
   outputDeviceName: string;
-  isVbCableActive: boolean;
+  isApoActive: boolean;
   onPlayToggle: (sound: SoundRecord) => void;
   onStopSound: (soundId: string) => void;
   onToggleFavorite: (sound: SoundRecord) => void;
@@ -59,7 +59,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   sounds,
   collections,
   outputDeviceName,
-  isVbCableActive,
+  isApoActive,
   onPlayToggle,
   onStopSound,
   onToggleFavorite,
@@ -187,7 +187,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         totalCount={displayedSounds.length}
         collections={collections}
         outputDeviceName={outputDeviceName}
-        isVbCableActive={isVbCableActive}
+        isApoActive={isApoActive}
         onAddSoundFiles={onAddSoundFiles}
         onCreateCollection={onCreateCollection}
         onOpenFolderSettings={() => setActiveTab("settings")}

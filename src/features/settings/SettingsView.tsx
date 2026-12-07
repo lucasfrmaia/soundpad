@@ -1,15 +1,14 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Sun,
   Moon,
   Monitor,
   FolderOpen,
-  Radio,
   Headphones,
   Sliders,
   Keyboard,
   RefreshCw,
-  CheckCircle2,
   AlertTriangle,
   ShieldCheck,
   Volume2,
@@ -26,8 +25,6 @@ import { useI18n } from "@/i18n";
 import {
   apiGetApoStatus,
   apiGetAudioDevices,
-  apiGetInputAudioDevices,
-  apiGetVbCableStatus,
   apiInstallCaptureApo,
   apiProbeCaptureApo,
   apiSelectOrChangeLibraryFolder,
@@ -40,10 +37,8 @@ import {
   ApoSystemStatus,
   AppSettings,
   AudioDeviceInfo,
-  AudioRoutingMode,
   ClippingPolicy,
   ThemeMode,
-  VbCableStatus,
 } from "@/types/soundpad";
 
 interface SettingsViewProps {
@@ -58,9 +53,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onLibraryFolderChanged,
 }) => {
   const { t, locale, supportedLocales } = useI18n();
+  const queryClient = useQueryClient();
   const [devices, setDevices] = useState<AudioDeviceInfo[]>([]);
-  const [inputDevices, setInputDevices] = useState<AudioDeviceInfo[]>([]);
-  const [vbStatus, setVbStatus] = useState<VbCableStatus | null>(null);
   const [apoStatus, setApoStatus] = useState<ApoSystemStatus | null>(null);
   const [busyApoGuid, setBusyApoGuid] = useState<string | null>(null);
   const [probingEndpointId, setProbingEndpointId] = useState<string | null>(
@@ -79,32 +73,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const refreshDevices = useCallback(async () => {
     setLoadingDevices(true);
     try {
-      const [devList, inList, vb, apo] = await Promise.all([
+      const [devList, apo] = await Promise.all([
         apiGetAudioDevices(),
-        apiGetInputAudioDevices(),
-        apiGetVbCableStatus(),
         apiGetApoStatus(),
       ]);
       setDevices(devList);
-      setInputDevices(inList.filter((d) => !d.is_vb_cable));
-      setVbStatus(vb);
       setApoStatus(apo);
+      queryClient.setQueryData(["apo_status"], apo);
     } catch {
       // ignore
     } finally {
       setLoadingDevices(false);
       setHasLoadedDevicesOnce(true);
     }
-  }, []);
+  }, [queryClient]);
 
   const handleInstallApo = async (ep: ApoMicEndpoint) => {
     setBusyApoGuid(ep.endpoint_guid);
     try {
       const nextStatus = await apiInstallCaptureApo(ep.endpoint_guid);
       setApoStatus(nextStatus);
+      queryClient.setQueryData(["apo_status"], nextStatus);
       onUpdateSettings({
         ...settings,
-        routing_mode: "capture_apo",
         apo_mic_endpoint_guid: ep.endpoint_guid,
       });
       pushNotification({
@@ -129,11 +120,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     try {
       const nextStatus = await apiUninstallCaptureApo(ep.endpoint_guid);
       setApoStatus(nextStatus);
+      queryClient.setQueryData(["apo_status"], nextStatus);
       const anyInstalled = nextStatus.endpoints.some((e) => e.apo_installed);
       if (!anyInstalled) {
         onUpdateSettings({
           ...settings,
-          routing_mode: "vb_cable",
           apo_mic_endpoint_guid: null,
         });
       }
@@ -159,7 +150,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     try {
       const res = await apiProbeCaptureApo(ep.endpoint_id);
       if (apoStatus) {
-        setApoStatus({ ...apoStatus, runtime: res.runtime });
+        const updated = { ...apoStatus, runtime: res.runtime };
+        setApoStatus(updated);
+        queryClient.setQueryData(["apo_status"], updated);
       }
       if (res.verified) {
         pushNotification({
@@ -187,8 +180,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setProbingEndpointId(null);
     }
   };
-
-  const routingMode: AudioRoutingMode = settings.routing_mode || "vb_cable";
 
   useEffect(() => {
     refreshDevices();
@@ -273,9 +264,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const masterVolPct = Math.round(Math.min(2, settings.master_volume) * 100);
-  const micVolPct = Math.round(
-    Math.min(2, settings.mic_volume ?? 1.0) * 100
-  );
   const monitorVolPct = Math.round(
     Math.min(2, settings.monitor_volume ?? 1.0) * 100
   );
@@ -305,12 +293,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </button>
         </div>
 
-        {/* 1. Output Routing & VB-CABLE */}
+        {/* 1. Native Capture APO (Plug & Play Microphone Integration) */}
         <section className="p-5 rounded-2xl bg-app-card/55 border border-app-border space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-app-text">
-              <Radio className="w-4 h-4 text-app-accent" />
+              <Zap className="w-4 h-4 text-app-accent" />
               <span>{t("settings.routingSection")}</span>
+              <span className="px-1.5 py-[1px] rounded bg-app-accent/18 text-app-accent text-[9px] font-bold uppercase tracking-wider">
+                Plug & Play
+              </span>
             </div>
             {!hasLoadedDevicesOnce && (
               <span className="text-[11px] font-mono text-app-subtle">
@@ -319,87 +310,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             )}
           </div>
 
-          {/* Routing Mode Selector: Capture APO (Plug & Play) vs VB-CABLE */}
-          <div className="space-y-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-app-subtle block">
-              {t("settings.routingModeLabel")}
-            </span>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateSettings({
-                    ...settings,
-                    routing_mode: "capture_apo",
-                  })
-                }
-                className={`p-3.5 rounded-xl border text-left transition-all flex items-start justify-between gap-2.5 ${
-                  routingMode === "capture_apo"
-                    ? "bg-app-accent/10 border-app-accent shadow-[0_0_18px_rgba(163,230,53,0.08)]"
-                    : "bg-app-inset border-app-border hover:border-app-border-strong"
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <Zap className="w-3.5 h-3.5 text-app-accent shrink-0" />
-                    <span className="text-xs font-extrabold text-app-text">
-                      {t("settings.modeApoTitle")}
-                    </span>
-                    <span className="px-1.5 py-[1px] rounded bg-app-accent/20 text-app-accent text-[9px] font-bold uppercase tracking-wider">
-                      {t("settings.modeApoBadge")}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-app-muted mt-1 leading-relaxed">
-                    {t("settings.modeApoDesc")}
-                  </p>
-                </div>
-                {routingMode === "capture_apo" && (
-                  <div className="w-5 h-5 rounded-full bg-app-accent text-black flex items-center justify-center shrink-0 mt-0.5">
-                    <Check className="w-3 h-3 stroke-[3]" />
-                  </div>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateSettings({
-                    ...settings,
-                    routing_mode: "vb_cable",
-                  })
-                }
-                className={`p-3.5 rounded-xl border text-left transition-all flex items-start justify-between gap-2.5 ${
-                  routingMode === "vb_cable"
-                    ? "bg-app-card border-app-accent"
-                    : "bg-app-inset border-app-border hover:border-app-border-strong"
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Radio className="w-3.5 h-3.5 text-app-accent shrink-0" />
-                    <span className="text-xs font-extrabold text-app-text">
-                      {t("settings.modeVbTitle")}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-app-muted mt-1 leading-relaxed">
-                    {t("settings.modeVbDesc")}
-                  </p>
-                </div>
-                {routingMode === "vb_cable" && (
-                  <div className="w-5 h-5 rounded-full bg-app-accent text-black flex items-center justify-center shrink-0 mt-0.5">
-                    <Check className="w-3 h-3 stroke-[3]" />
-                  </div>
-                )}
-              </button>
+          <div className="space-y-3">
+            <div className="p-3.5 rounded-xl bg-app-inset border border-app-border text-xs text-app-muted leading-relaxed">
+              {t("settings.apoHowItWorks")}
             </div>
-          </div>
-
-          {/* CAPTURE APO PLUG & PLAY PANEL */}
-          {routingMode === "capture_apo" && (
-            <div className="space-y-3 pt-1">
-              <div className="p-3.5 rounded-xl bg-app-inset border border-app-border text-xs text-app-muted leading-relaxed">
-                {t("settings.apoHowItWorks")}
-              </div>
 
               {apoStatus && !apoStatus.dll_bundled && (
                 <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-xs text-amber-200 flex items-center gap-2">
@@ -542,132 +456,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   })}
                 </div>
               )}
-            </div>
-          )}
-
-          {/* VB-CABLE CLASSIC PANEL */}
-          {routingMode === "vb_cable" && (!hasLoadedDevicesOnce ? (
-            <div className="p-3.5 rounded-xl bg-app-inset border border-app-border animate-pulse space-y-2">
-              <div className="h-3.5 w-48 rounded-md bg-app-hover" />
-              <div className="h-2.5 w-5/6 rounded-md bg-app-card" />
-            </div>
-          ) : (
-            vbStatus && (
-              <div
-                className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs ${
-                  vbStatus.detected
-                    ? "bg-app-accent/10 border-app-accent/35 text-app-text"
-                    : "bg-amber-500/10 border-amber-500/35 text-amber-200"
-                }`}
-              >
-                <div className="flex items-start gap-3 flex-1 min-w-[240px]">
-                  {vbStatus.detected ? (
-                    <CheckCircle2 className="w-4 h-4 text-app-accent shrink-0 mt-0.5" />
-                  ) : (
-                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                  )}
-                  <div>
-                    <div className="font-bold">
-                      {vbStatus.detected
-                        ? t("settings.vbDetected")
-                        : t("settings.vbNotFound")}
-                    </div>
-                    <p className="text-app-muted mt-0.5 leading-relaxed">
-                      {vbStatus.diagnostic_message}
-                    </p>
-                  </div>
-                </div>
-                {vbStatus.detected &&
-                  vbStatus.cable_input_device &&
-                  settings.output_device_name !==
-                    vbStatus.cable_input_device.name && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateSettings({
-                          ...settings,
-                          output_device_name:
-                            vbStatus.cable_input_device!.name,
-                        })
-                      }
-                      className="h-8 px-3.5 rounded-lg bg-app-accent-bright text-[#090c05] font-extrabold text-xs shrink-0 shadow-lime"
-                    >
-                      {t("settings.activateVbNow")}
-                    </button>
-                  )}
-              </div>
-            )
-          ))}
-
-          {/* Output Hardware Endpoint Cards (VB-CABLE mode only) */}
-          {routingMode === "vb_cable" && (
-          <div className="space-y-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-app-subtle block">
-              {t("settings.primaryOutputLabel")}
-            </span>
-
-            {!hasLoadedDevicesOnce ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                {Array.from({ length: 4 }).map((_, idx) => (
-                  <div
-                    key={idx}
-                    className="p-3 rounded-xl bg-app-inset border border-app-border animate-pulse space-y-2"
-                  >
-                    <div className="h-3.5 w-3/4 rounded-md bg-app-hover" />
-                    <div className="h-2.5 w-1/3 rounded-md bg-app-card" />
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                {devices.map((d) => {
-                  const selected =
-                    settings.output_device_name === d.name ||
-                    (!settings.output_device_name && d.is_vb_cable);
-                  return (
-                    <button
-                      key={d.id}
-                      type="button"
-                      onClick={() =>
-                        onUpdateSettings({
-                          ...settings,
-                          output_device_name: d.name,
-                        })
-                      }
-                      className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
-                        selected
-                          ? "bg-app-card border-app-accent"
-                          : "bg-app-inset border-app-border hover:border-app-border-strong"
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          {d.is_vb_cable && (
-                            <span className="px-1.5 py-[1px] rounded bg-app-accent/15 text-app-accent text-[9px] font-mono font-bold">
-                              VB-CABLE
-                            </span>
-                          )}
-                          <span className="text-xs font-bold text-app-text truncate">
-                            {d.name}
-                          </span>
-                        </div>
-                        <span className="text-[10px] font-mono text-app-subtle block mt-0.5">
-                          {d.sample_rate} Hz • {d.channels}{" "}
-                          {t("settings.channels")}
-                        </span>
-                      </div>
-                      {selected && (
-                        <div className="w-5 h-5 rounded-full bg-app-accent text-black flex items-center justify-center shrink-0">
-                          <Check className="w-3 h-3 stroke-[3]" />
-                        </div>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
-          )}
 
           <div className="pt-3 border-t border-app-border">
             <div className="flex items-center justify-between gap-4 mb-2">
@@ -712,155 +501,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <span>200%</span>
             </div>
           </div>
-
-          {/* Physical Microphone Passthrough into VB-CABLE (only needed in VB-CABLE mode) */}
-          {routingMode === "vb_cable" && (
-          <div className="pt-3 border-t border-app-border space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <Mic className="w-4 h-4 text-app-accent" />
-                <div>
-                  <div className="text-xs font-bold text-app-text">
-                    {t("settings.micBridgeTitle")}
-                  </div>
-                  <div className="text-[11px] text-app-muted">
-                    {t("settings.micBridgeDesc")}
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateSettings({
-                    ...settings,
-                    enable_mic_passthrough: !(
-                      settings.enable_mic_passthrough ?? true
-                    ),
-                  })
-                }
-                className={`h-8 px-3.5 rounded-lg text-xs font-bold border transition-all ${
-                  settings.enable_mic_passthrough ?? true
-                    ? "bg-app-accent text-black border-app-accent shadow-lime"
-                    : "bg-app-card text-app-muted border-app-border"
-                }`}
-              >
-                {settings.enable_mic_passthrough ?? true
-                  ? t("settings.micActive")
-                  : t("settings.disabled")}
-              </button>
-            </div>
-
-            {(settings.enable_mic_passthrough ?? true) &&
-              vbStatus?.windows_listen_conflict && (
-                <div className="p-3 rounded-xl bg-app-accent/10 border border-app-accent/35 flex items-start gap-2.5">
-                  <ShieldCheck className="w-4 h-4 text-app-accent shrink-0 mt-0.5" />
-                  <div className="text-[11px] leading-relaxed">
-                    <div className="font-bold text-app-accent">
-                      {t("settings.winListenGuardTitle")}
-                    </div>
-                    <p className="text-app-muted mt-0.5">
-                      {t("settings.winListenGuardDesc", {
-                        mic: vbStatus.windows_listen_mic_name || "Microfone",
-                      })}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-            {(settings.enable_mic_passthrough ?? true) && (
-              <div className="space-y-3 pl-1">
-                {!hasLoadedDevicesOnce ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                    {Array.from({ length: 2 }).map((_, idx) => (
-                      <div
-                        key={idx}
-                        className="p-2.5 rounded-xl bg-app-inset border border-app-border animate-pulse space-y-2"
-                      >
-                        <div className="h-3.5 w-2/3 rounded-md bg-app-hover" />
-                        <div className="h-2.5 w-1/3 rounded-md bg-app-card" />
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  inputDevices.length > 0 && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                      {inputDevices.map((mic) => {
-                        const selected =
-                          settings.input_mic_device_name === mic.name ||
-                          (!settings.input_mic_device_name && mic.is_default);
-                        return (
-                          <button
-                            key={mic.id}
-                            type="button"
-                            onClick={() =>
-                              onUpdateSettings({
-                                ...settings,
-                                input_mic_device_name: mic.name,
-                              })
-                            }
-                            className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
-                              selected
-                                ? "bg-app-card border-app-accent"
-                                : "bg-app-inset border-app-border hover:border-app-border-strong"
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold text-app-text truncate">
-                                {mic.name}
-                              </div>
-                              <span className="text-[10px] font-mono text-app-subtle block mt-0.5">
-                                {mic.sample_rate} Hz • {mic.channels} ch
-                              </span>
-                            </div>
-                            {selected && (
-                              <div className="w-5 h-5 rounded-full bg-app-accent text-black flex items-center justify-center shrink-0">
-                                <Check className="w-3 h-3 stroke-[3]" />
-                              </div>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )
-                )}
-
-                <div>
-                  <div className="flex items-center justify-between gap-4 mb-1">
-                    <span className="text-[11px] font-semibold text-app-muted">
-                      {t("settings.micVolume")}
-                    </span>
-                    <span className="text-xs font-mono font-semibold text-app-accent tabular-nums">
-                      {micVolPct}%
-                    </span>
-                  </div>
-                  <div className="relative flex items-center">
-                    <span className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-[2px] h-2 rounded-full bg-white/15" />
-                    <input
-                      className="soundpad-slider relative z-10"
-                      style={
-                        {
-                          "--slider-pct": `${(micVolPct / 200) * 100}%`,
-                        } as React.CSSProperties
-                      }
-                      type="range"
-                      min={0}
-                      max={200}
-                      step={1}
-                      value={micVolPct}
-                      onChange={(e) =>
-                        onUpdateSettings({
-                          ...settings,
-                          mic_volume: Number(e.target.value) / 100,
-                        })
-                      }
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-          )}
 
           {/* Local Monitoring Switch & Endpoint */}
           <div className="pt-3 border-t border-app-border space-y-3">
@@ -912,11 +552,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     ))}
                   </div>
                 ) : (
-                  devices.filter((d) => !d.is_vb_cable).length > 0 && (
+                  devices.length > 0 && (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                      {devices
-                        .filter((d) => !d.is_vb_cable)
-                        .map((d) => {
+                      {devices.map((d) => {
                           const selected =
                             settings.monitor_device_name === d.name ||
                             (!settings.monitor_device_name && d.is_default);

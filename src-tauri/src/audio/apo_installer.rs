@@ -240,7 +240,6 @@ fn run_elevated_helper(action: &str, endpoint_guid: &str, dll_src: Option<&Path>
 #[cfg(target_os = "windows")]
 mod win_apo {
     use super::*;
-    use crate::devices::is_vb_cable_device_name;
     use std::os::windows::process::CommandExt;
     use std::process::Command;
     use std::time::{Duration, Instant};
@@ -513,11 +512,6 @@ mod win_apo {
                             .and_then(|st| read_prop_string(&st, &PKEY_DEVICE_FRIENDLY_NAME))
                             .unwrap_or_else(|| "Microfone".to_string());
 
-                        // Only list real physical microphones (exclude VB-CABLE Output)
-                        if is_vb_cable_device_name(&name) {
-                            continue;
-                        }
-
                         let endpoint_guid = extract_guid_from_endpoint_id(&endpoint_id);
                         let fx_key = format!(
                             "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\Capture\\{endpoint_guid}\\FxProperties"
@@ -755,12 +749,12 @@ mod win_apo {
                 .map_err(|e| format!("Falha ao copiar DLL para ProgramData: {e}"))?;
         }
 
-        // Ensure audiodg.exe (LOCAL SERVICE) & Users have access on the folder & DLL
+        // Ensure audiodg.exe (LOCAL SERVICE) & Users have Read+Execute ACL on the folder & DLL
         let _ = Command::new("icacls")
             .args([
                 VORTEX_APO_INSTALL_DIR,
                 "/grant",
-                "*S-1-5-19:(OI)(CI)(M)", // NT AUTHORITY\LOCAL SERVICE (read/exec DLL + write diag log)
+                "*S-1-5-19:(OI)(CI)(RX)", // NT AUTHORITY\LOCAL SERVICE
                 "/grant",
                 "*S-1-5-32-545:(OI)(CI)(RX)", // BUILTIN\Users
                 "/T",

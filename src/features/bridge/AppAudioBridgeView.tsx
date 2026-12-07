@@ -18,24 +18,18 @@ import {
 import { useI18n } from "@/i18n";
 import {
   apiGetAppAudioCaptureStatus,
-  apiGetVbCableStatus,
   apiListRunningAudioApps,
   apiSetAppAudioCaptureVolume,
   apiStartAppAudioCapture,
   apiStopAppAudioCapture,
 } from "@/services/soundpadApi";
 import { useSoundpadStore } from "@/stores/useSoundpadStore";
-import {
-  AppSettings,
-  RunningAppInfo,
-  VbCableStatus,
-} from "@/types/soundpad";
+import { RunningAppInfo } from "@/types/soundpad";
 
 interface AppAudioBridgeViewProps {
-  settings: AppSettings;
   outputDeviceName: string;
-  isVbCableActive: boolean;
-  onUpdateSettings: (next: AppSettings) => Promise<void>;
+  isApoActive: boolean;
+  onOpenSettings: () => void;
 }
 
 function isVoiceCallApp(exeName: string): boolean {
@@ -93,10 +87,9 @@ function getAppIcon(exeName: string) {
 }
 
 export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
-  settings,
   outputDeviceName,
-  isVbCableActive,
-  onUpdateSettings,
+  isApoActive,
+  onOpenSettings,
 }) => {
   const { t } = useI18n();
   const { appCaptureStatus, setAppCaptureStatus, pushNotification } =
@@ -107,17 +100,12 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [busyPid, setBusyPid] = useState<number | null>(null);
   const [search, setSearch] = useState("");
-  const [vbStatus, setVbStatus] = useState<VbCableStatus | null>(null);
 
   const loadRunningApps = useCallback(async () => {
     setLoadingApps(true);
     try {
-      const [list, vb] = await Promise.all([
-        apiListRunningAudioApps(),
-        apiGetVbCableStatus(),
-      ]);
+      const list = await apiListRunningAudioApps();
       setApps(list);
-      setVbStatus(vb);
     } catch (err) {
       pushNotification({
         type: "error",
@@ -189,18 +177,6 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
           message: t("bridge.stoppedMsg", { app: app.name }),
         });
       } else {
-        // Auto-activate VB-CABLE if detected and not currently selected as primary output
-        if (
-          !isVbCableActive &&
-          vbStatus?.detected &&
-          vbStatus.cable_input_device
-        ) {
-          await onUpdateSettings({
-            ...settings,
-            output_device_name: vbStatus.cable_input_device.name,
-          });
-        }
-
         const started = await apiStartAppAudioCapture(app.pid, app.name);
         setAppCaptureStatus(started);
         pushNotification({
@@ -330,7 +306,7 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
           <div className="inline-flex items-center gap-2 text-app-subtle">
             <span
               className={`w-1.5 h-1.5 rounded-full ${
-                isVbCableActive
+                isApoActive
                   ? "bg-app-accent shadow-lime-sm"
                   : "bg-app-amber"
               }`}
@@ -347,46 +323,27 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
 
       {/* Main Content */}
       <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
-        {/* Informative notice when automatic duplicate-voice protection is active */}
-        {vbStatus?.windows_listen_conflict && (
-          <div className="px-4 py-3 rounded-2xl bg-app-accent/10 border border-app-accent/30 flex items-center gap-2.5 text-xs text-app-muted">
-            <ShieldAlert className="w-4 h-4 text-app-accent shrink-0" />
-            <span>
-              {t("bridge.winListenProtected", {
-                mic: vbStatus.windows_listen_mic_name || "Microfone",
-              })}
-            </span>
-          </div>
-        )}
-
-        {/* Warning if VB-CABLE is not active */}
-        {!isVbCableActive && (
+        {/* Warning if Capture APO is not enabled on any microphone yet */}
+        {!isApoActive && (
           <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/35 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-3 flex-1 min-w-[240px]">
               <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
               <div className="text-xs">
                 <div className="font-bold text-amber-200">
-                  {t("bridge.vbWarningTitle")}
+                  {t("bridge.apoWarningTitle")}
                 </div>
                 <p className="text-amber-200/80 mt-0.5 leading-relaxed">
-                  {t("bridge.vbWarningDesc")}
+                  {t("bridge.apoWarningDesc")}
                 </p>
               </div>
             </div>
-            {vbStatus?.detected && vbStatus.cable_input_device && (
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateSettings({
-                    ...settings,
-                    output_device_name: vbStatus.cable_input_device!.name,
-                  })
-                }
-                className="h-9 px-4 rounded-xl bg-app-accent-bright text-[#090c05] font-extrabold text-xs shadow-lime shrink-0"
-              >
-                {t("bridge.activateVbNow")}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="h-9 px-4 rounded-xl bg-app-accent-bright text-[#090c05] font-extrabold text-xs shadow-lime shrink-0"
+            >
+              {t("bridge.configureApoNow")}
+            </button>
           </div>
         )}
 

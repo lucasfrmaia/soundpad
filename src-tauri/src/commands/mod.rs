@@ -14,10 +14,7 @@ use crate::audio::app_capture::{
 use crate::audio::engine::{AudioEngine, EngineSnapshot};
 use crate::audio::playback::PlaybackVoiceStatus;
 use crate::database::{CollectionRecord, Database, SoundRecord};
-use crate::devices::{
-    enumerate_input_devices, enumerate_output_devices, inspect_vb_cable_status, AudioDeviceInfo,
-    VbCableStatus,
-};
+use crate::devices::{enumerate_output_devices, AudioDeviceInfo};
 use crate::downloads::{DownloadManager, DownloadTaskStatus, ExternalToolStatus, MediaMetadataPreview};
 use crate::editor::{
     build_preview_buffer, export_edited_timeline, load_editor_waveform, split_clips_at_frame,
@@ -388,7 +385,7 @@ fn apply_post_playback_reset_policies(
 }
 
 // ---------------------------------------------------------------------------
-// Audio Output Devices & VB-CABLE
+// Audio Output Devices & Native Windows Capture APO (Plug-and-Play)
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
@@ -397,28 +394,6 @@ pub async fn get_audio_devices() -> AppResult<Vec<AudioDeviceInfo>> {
         .await
         .map_err(|e| AppError::AudioDevice(format!("Falha ao enumerar saídas de áudio: {e}")))?
 }
-
-#[tauri::command]
-pub async fn get_input_audio_devices() -> AppResult<Vec<AudioDeviceInfo>> {
-    tauri::async_runtime::spawn_blocking(enumerate_input_devices)
-        .await
-        .map_err(|e| AppError::AudioDevice(format!("Falha ao enumerar microfones: {e}")))?
-}
-
-#[tauri::command]
-pub async fn get_vb_cable_status(state: State<'_, AppState>) -> AppResult<VbCableStatus> {
-    let engine = state.engine.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        engine.sync_windows_listen_guard();
-        inspect_vb_cable_status()
-    })
-    .await
-    .map_err(|e| AppError::AudioDevice(format!("Falha ao inspecionar VB-CABLE: {e}")))?
-}
-
-// ---------------------------------------------------------------------------
-// Native Windows Capture APO (Plug-and-Play Mic Injection without VB-CABLE)
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ApoProbeResult {
@@ -443,9 +418,7 @@ pub async fn install_capture_apo(
     let guid_clone = endpoint_guid.clone();
     let status = tauri::async_runtime::spawn_blocking(move || {
         let status = request_elevated_apo_install(&guid_clone)?;
-        // Auto-switch app to Capture APO mode and re-open streams after Audiosrv restart
         let mut settings = db.load_settings()?;
-        settings.routing_mode = crate::settings::AudioRoutingMode::CaptureApo;
         settings.apo_mic_endpoint_guid = Some(guid_clone);
         db.save_settings(&settings)?;
         engine.apply_settings(&settings);
@@ -471,7 +444,6 @@ pub async fn uninstall_capture_apo(
         let any_left = status.endpoints.iter().any(|e| e.apo_installed);
         let mut settings = db.load_settings()?;
         if !any_left {
-            settings.routing_mode = crate::settings::AudioRoutingMode::VbCable;
             settings.apo_mic_endpoint_guid = None;
             db.save_settings(&settings)?;
             engine.apply_settings(&settings);

@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "license": "GPL-3.0-or-later",
-  "description": "Professional Desktop Soundpad for Windows with VB-CABLE routing, WSOLA pitch-preserving playback, URL media import, and non-destructive waveform editor",
+  "description": "Plug-and-Play Open-Source Desktop Soundpad for Windows with native Capture APO microphone injection, WSOLA pitch-preserving playback, App Mic loopback, URL media import, and non-destructive waveform editor",
   "type": "module",
   "scripts": {
     "dev": "vite",

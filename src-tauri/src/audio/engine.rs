@@ -11,24 +11,14 @@ use crate::audio::app_capture::{AppAudioCapture, AppCaptureStatus};
 use crate::audio::decoder::AudioBufferCache;
 use crate::audio::effects::wsola_time_stretch_stereo;
 use crate::audio::mixer::AudioMixer;
-use crate::audio::output::{
-    build_apo_host_stream, build_mic_input_stream, build_monitor_stream, build_primary_stream,
-    find_headphone_output_device, find_input_mic_device, find_monitor_output_device,
-    find_primary_output_device,
-};
+use crate::audio::output::{build_apo_host_stream, find_headphone_output_device};
 use crate::audio::playback::{ActiveVoice, PlaybackVoiceStatus};
-use crate::devices::{detect_windows_listen_to_vb_cable, is_vb_cable_device_name};
 use crate::errors::AppResult;
-use crate::settings::{AppSettings, AudioRoutingMode};
+use crate::settings::AppSettings;
 
 #[derive(Clone, PartialEq, Eq)]
 struct RouteConfig {
-    routing_mode: AudioRoutingMode,
-    primary_device: Option<String>,
     monitor_device: Option<String>,
-    enable_monitoring: bool,
-    input_mic_device: Option<String>,
-    enable_mic_passthrough: bool,
 }
 
 enum OutputThreadCommand {
@@ -49,10 +39,8 @@ pub struct AudioEngine {
     cmd_tx: Sender<OutputThreadCommand>,
     sample_rate: Arc<Mutex<u32>>,
     active_device_label: Arc<Mutex<String>>,
-    mic_gain_bits: Arc<AtomicU32>,
     monitor_gain_bits: Arc<AtomicU32>,
     monitor_enabled_atomic: Arc<AtomicBool>,
-    windows_listen_suppressed: Arc<AtomicBool>,
     last_route_cfg: Mutex<RouteConfig>,
     app_capture_queue: Arc<Mutex<VecDeque<f32>>>,
     app_capture: AppAudioCapture,
@@ -73,10 +61,7 @@ impl AudioEngine {
 
         let cache = Arc::new(AudioBufferCache::new(64));
         let sample_rate = Arc::new(Mutex::new(48000u32));
-        let active_device_label = Arc::new(Mutex::new("Inicializando áudio...".to_string()));
-        let mic_gain_bits = Arc::new(AtomicU32::new(
-            initial_settings.mic_volume.clamp(0.0, 2.0).to_bits(),
-        ));
+        let active_device_label = Arc::new(Mutex::new("Capture APO (Plug & Play)".to_string()));
         let monitor_gain_bits = Arc::new(AtomicU32::new(
             initial_settings.monitor_volume.clamp(0.0, 2.0).to_bits(),
         ));
@@ -85,8 +70,6 @@ impl AudioEngine {
             initial_settings.enable_local_monitoring,
         ));
         let monitor_enabled_thread = monitor_enabled_atomic.clone();
-        let windows_listen_suppressed = Arc::new(AtomicBool::new(false));
-        let listen_suppressed_thread = windows_listen_suppressed.clone();
         let app_capture_queue = Arc::new(Mutex::new(VecDeque::<f32>::with_capacity(24000)));
         let app_capture = AppAudioCapture::new();
         let app_gain_thread = app_capture.gain_bits();
@@ -96,184 +79,39 @@ impl AudioEngine {
         let mixer_thread = mixer.clone();
         let sr_thread = sample_rate.clone();
         let label_thread = active_device_label.clone();
-        let mic_gain_thread = mic_gain_bits.clone();
 
         let init_route_cfg = RouteConfig {
-            routing_mode: initial_settings.routing_mode,
-            primary_device: initial_settings.output_device_name.clone(),
             monitor_device: initial_settings.monitor_device_name.clone(),
-            enable_monitoring: initial_settings.enable_local_monitoring,
-            input_mic_device: initial_settings.input_mic_device_name.clone(),
-            enable_mic_passthrough: initial_settings.enable_mic_passthrough,
         };
         let init_route_for_thread = init_route_cfg.clone();
 
         thread::Builder::new()
             .name("vortex-audio-hardware".into())
             .spawn(move || {
-                let monitor_queue = Arc::new(Mutex::new(VecDeque::<f32>::with_capacity(48000)));
-                let mic_queue = Arc::new(Mutex::new(VecDeque::<f32>::with_capacity(24000)));
-                let mut _primary_stream = None;
-                let mut _monitor_stream = None;
-                let mut _mic_stream = None;
+                let mut _host_stream = None;
 
                 let mut configure_streams = |cfg: RouteConfig| {
-                    _primary_stream = None;
-                    _monitor_stream = None;
-                    _mic_stream = None;
-                    monitor_queue.lock().clear();
-                    mic_queue.lock().clear();
+                    _host_stream = None;
 
-                    if cfg.routing_mode == AudioRoutingMode::CaptureApo {
-                        listen_suppressed_thread.store(false, Ordering::SeqCst);
-                        match find_headphone_output_device(cfg.monitor_device.as_deref()) {
-                            Ok((hp_dev, resolved_name)) => {
-                                match build_apo_host_stream(
-                                    &hp_dev,
-                                    mixer_thread.clone(),
-                                    monitor_enabled_thread.clone(),
-                                    monitor_gain_thread.clone(),
-                                    Some(app_queue_thread.clone()),
-                                    app_gain_thread.clone(),
-                                ) {
-                                    Ok((stream, sr)) => {
-                                        *sr_thread.lock() = sr;
-                                        *label_thread.lock() =
-                                            format!("Capture APO (Plug & Play) • {resolved_name}");
-                                        _primary_stream = Some(stream);
-                                    }
-                                    Err(err) => {
-                                        eprintln!(
-                                            "[Vortex APO] Falha ao iniciar host APO em '{}': {}",
-                                            resolved_name, err
-                                        );
-                                        *label_thread.lock() =
-                                            format!("Erro APO em {} ({})", resolved_name, err);
-                                    }
-                                }
-                            }
-                            Err(err) => {
-                                eprintln!("[Vortex APO] Nenhum dispositivo de saída: {}", err);
-                                *label_thread.lock() = "Sem dispositivo de saída".to_string();
-                            }
-                        }
-                        return;
-                    }
-
-                    let prim_name = cfg.primary_device;
-                    let mon_name = cfg.monitor_device;
-                    let mon_enabled = cfg.enable_monitoring;
-                    let mic_name = cfg.input_mic_device;
-                    let mic_enabled = cfg.enable_mic_passthrough;
-
-                    match find_primary_output_device(prim_name.as_deref()) {
-                        Ok((prim_dev, resolved_name)) => {
-                            let is_vb_cable = is_vb_cable_device_name(&resolved_name);
-
-                            // Only allocate monitor queue if a distinct monitor device actually exists
-                            let mon_target = if mon_enabled {
-                                find_monitor_output_device(mon_name.as_deref(), &resolved_name)
-                            } else {
-                                None
-                            };
-
-                            // Only enable live physical mic passthrough when routing into VB-CABLE
-                            // AND Windows "Listen to this device" is NOT already forwarding a mic
-                            // into VB-CABLE (prevents speaker feedback AND duplicate/echoing voice!)
-                            let windows_listen_mic = if is_vb_cable {
-                                detect_windows_listen_to_vb_cable()
-                            } else {
-                                None
-                            };
-                            let suppressed_by_win_listen = windows_listen_mic.is_some();
-                            listen_suppressed_thread
-                                .store(suppressed_by_win_listen, Ordering::SeqCst);
-
-                            if let Some(ref conflict_mic) = windows_listen_mic {
-                                eprintln!(
-                                    "[Vortex Audio] Windows 'Escutar o dispositivo' já está ativo em '{}' -> CABLE Input. Repasse interno de microfone pausado automaticamente para evitar voz duplicada.",
-                                    conflict_mic
-                                );
-                            }
-
-                            let mic_target = if mic_enabled && is_vb_cable && !suppressed_by_win_listen {
-                                find_input_mic_device(mic_name.as_deref())
-                            } else {
-                                None
-                            };
-
-                            let mon_q = if mon_target.is_some() {
-                                Some(monitor_queue.clone())
-                            } else {
-                                None
-                            };
-                            let mic_q = if mic_target.is_some() {
-                                Some(mic_queue.clone())
-                            } else {
-                                None
-                            };
-                            // Only route captured app audio when primary output IS VB-CABLE
-                            // (prevents feedback/double-audio if headphones are selected as primary)
-                            let app_q = if is_vb_cable {
-                                Some(app_queue_thread.clone())
-                            } else {
-                                None
-                            };
-
-                            match build_primary_stream(
-                                &prim_dev,
+                    match find_headphone_output_device(cfg.monitor_device.as_deref()) {
+                        Ok((hp_dev, resolved_name)) => {
+                            match build_apo_host_stream(
+                                &hp_dev,
                                 mixer_thread.clone(),
-                                mon_q,
-                                mic_q,
-                                mic_gain_thread.clone(),
-                                app_q,
+                                monitor_enabled_thread.clone(),
+                                monitor_gain_thread.clone(),
+                                Some(app_queue_thread.clone()),
                                 app_gain_thread.clone(),
                             ) {
                                 Ok((stream, sr)) => {
                                     *sr_thread.lock() = sr;
-                                    *label_thread.lock() = resolved_name.clone();
-                                    _primary_stream = Some(stream);
-
-                                    if let Some((mon_dev, mon_resolved)) = mon_target {
-                                        match build_monitor_stream(
-                                            &mon_dev,
-                                            monitor_queue.clone(),
-                                            monitor_gain_thread.clone(),
-                                            sr,
-                                        ) {
-                                            Ok(m_stream) => {
-                                                _monitor_stream = Some(m_stream);
-                                            }
-                                            Err(err) => {
-                                                eprintln!(
-                                                    "[Vortex Audio] Falha ao iniciar monitoramento em '{}': {}",
-                                                    mon_resolved, err
-                                                );
-                                            }
-                                        }
-                                    }
-
-                                    if let Some((mic_dev, mic_resolved)) = mic_target {
-                                        match build_mic_input_stream(
-                                            &mic_dev,
-                                            mic_queue.clone(),
-                                            sr,
-                                        ) {
-                                            Ok(in_stream) => {
-                                                _mic_stream = Some(in_stream);
-                                            }
-                                            Err(err) => {
-                                                eprintln!(
-                                                    "[Vortex Audio] Falha ao iniciar captura do microfone '{}': {}",
-                                                    mic_resolved, err
-                                                );
-                                            }
-                                        }
-                                    }
+                                    *label_thread.lock() =
+                                        format!("Capture APO (Plug & Play) • {resolved_name}");
+                                    _host_stream = Some(stream);
                                 }
                                 Err(err) => {
                                     eprintln!(
-                                        "[Vortex Audio] Falha ao abrir saída principal '{}': {}",
+                                        "[Vortex APO] Falha ao iniciar host de áudio em '{}': {}",
                                         resolved_name, err
                                     );
                                     *label_thread.lock() =
@@ -282,7 +120,7 @@ impl AudioEngine {
                             }
                         }
                         Err(err) => {
-                            eprintln!("[Vortex Audio] Nenhum dispositivo de saída: {}", err);
+                            eprintln!("[Vortex APO] Nenhum dispositivo de saída: {}", err);
                             *label_thread.lock() = "Sem dispositivo de saída".to_string();
                         }
                     }
@@ -306,10 +144,8 @@ impl AudioEngine {
             cmd_tx,
             sample_rate,
             active_device_label,
-            mic_gain_bits,
             monitor_gain_bits,
             monitor_enabled_atomic,
-            windows_listen_suppressed,
             last_route_cfg: Mutex::new(init_route_cfg),
             app_capture_queue,
             app_capture,
@@ -318,28 +154,13 @@ impl AudioEngine {
         }
     }
 
-    /// Forces stream recreation (e.g., right after Windows Audiosrv restarts during APO install/uninstall).
+    /// Forces stream recreation (e.g. right after Windows Audiosrv restarts during APO install/uninstall).
     pub fn force_reconfigure(&self) {
         let cfg = self.last_route_cfg.lock().clone();
         let _ = self.cmd_tx.send(OutputThreadCommand::Reconfigure(cfg));
     }
 
-    /// Re-checks Windows "Listen to this device" -> VB-CABLE state and automatically
-    /// reconfigures streams if the user toggled it in Windows while Vortex was running.
-    pub fn sync_windows_listen_guard(&self) {
-        let cfg = self.last_route_cfg.lock().clone();
-        if cfg.routing_mode == AudioRoutingMode::CaptureApo {
-            return;
-        }
-        let currently_listening = detect_windows_listen_to_vb_cable().is_some();
-        let was_suppressed = self.windows_listen_suppressed.load(Ordering::SeqCst);
-        if currently_listening != was_suppressed {
-            let _ = self.cmd_tx.send(OutputThreadCommand::Reconfigure(cfg));
-        }
-    }
-
     pub fn start_app_capture(&self, pid: u32, app_name: String) -> AppResult<AppCaptureStatus> {
-        self.sync_windows_listen_guard();
         let sr = *self.sample_rate.lock();
         self.app_capture
             .start(pid, app_name, sr, self.app_capture_queue.clone())
@@ -422,12 +243,10 @@ impl AudioEngine {
     }
 
     pub fn set_live_speed(&self, sound_id: &str, file_path: &Path, speed: f32) -> AppResult<()> {
-        // Skip expensive WSOLA computation completely if this sound is not currently playing!
         if !self.mixer.lock().is_sound_playing(sound_id) {
             return Ok(());
         }
 
-        // Tag this request with a monotonic generation so rapid slider drags only apply the latest speed
         let gen = self.speed_gen_counter.fetch_add(1, Ordering::SeqCst);
         self.speed_generations
             .lock()
@@ -441,7 +260,6 @@ impl AudioEngine {
             Arc::new(wsola_time_stretch_stereo(&decoded.samples, target_sr, speed))
         };
 
-        // Only apply if no newer speed change superseded this one while WSOLA was computing
         let is_latest = self
             .speed_generations
             .lock()
@@ -465,27 +283,18 @@ impl AudioEngine {
             m.max_voices = settings.max_concurrent_voices.max(1);
             m.clipping_policy = settings.clipping_policy.clone();
         }
-        self.mic_gain_bits.store(
-            settings.mic_volume.clamp(0.0, 2.0).to_bits(),
-            Ordering::Relaxed,
-        );
         self.monitor_gain_bits.store(
             settings.monitor_volume.clamp(0.0, 2.0).to_bits(),
             Ordering::Relaxed,
         );
         self.monitor_enabled_atomic
             .store(settings.enable_local_monitoring, Ordering::Relaxed);
+
         let next_cfg = RouteConfig {
-            routing_mode: settings.routing_mode,
-            primary_device: settings.output_device_name.clone(),
             monitor_device: settings.monitor_device_name.clone(),
-            enable_monitoring: settings.enable_local_monitoring,
-            input_mic_device: settings.input_mic_device_name.clone(),
-            enable_mic_passthrough: settings.enable_mic_passthrough,
         };
         let mut prev_guard = self.last_route_cfg.lock();
-        let route_changed = *prev_guard != next_cfg;
-        if route_changed {
+        if *prev_guard != next_cfg {
             *prev_guard = next_cfg.clone();
             drop(prev_guard);
             let _ = self.cmd_tx.send(OutputThreadCommand::Reconfigure(next_cfg));

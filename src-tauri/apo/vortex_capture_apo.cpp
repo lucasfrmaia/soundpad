@@ -36,7 +36,6 @@ DEFINE_GUID(CLSID_VortexCaptureAPO,
     0x8f4c7b21, 0x6e39, 0x4d8a, 0x9c, 0x15, 0x3a, 0x2e, 0x5b, 0x7d, 0x9f, 0x01);
 
 static constexpr wchar_t VORTEX_APO_SHM_NAME[] = L"Global\\VortexSoundpadApoBusV1";
-static constexpr wchar_t VORTEX_APO_LOG_PATH[] = L"C:\\ProgramData\\VortexSoundpad\\apo_diag.log";
 static constexpr uint32_t VORTEX_APO_MAGIC = 0x56545841u; // "VTXA"
 static constexpr uint32_t VORTEX_APO_VERSION = 1u;
 static constexpr uint32_t VORTEX_APO_RING_FRAMES = 16384u; // power of 2 (~341ms @ 48kHz)
@@ -61,27 +60,6 @@ struct VortexApoSharedBus {
 
 // Global DLL reference count
 static volatile LONG g_dllRefCount = 0;
-
-// Non-RT lifecycle trace helper (NEVER called from APOProcess!)
-static void apo_trace(const char* msg) {
-    HANDLE h = CreateFileW(
-        VORTEX_APO_LOG_PATH,
-        FILE_APPEND_DATA,
-        FILE_SHARE_READ | FILE_SHARE_WRITE,
-        nullptr,
-        OPEN_ALWAYS,
-        FILE_ATTRIBUTE_NORMAL,
-        nullptr);
-    if (h == INVALID_HANDLE_VALUE) return;
-
-    char line[256];
-    int len = snprintf(line, sizeof(line), "[pid=%lu] %s\r\n", GetCurrentProcessId(), msg);
-    if (len > 0) {
-        DWORD written = 0;
-        WriteFile(h, line, static_cast<DWORD>(len), &written, nullptr);
-    }
-    CloseHandle(h);
-}
 
 static inline float soft_limit(float x) {
     if (x > 0.95f || x < -0.95f) {
@@ -304,7 +282,6 @@ public:
         , m_prevL(0.0f)
         , m_prevR(0.0f) {
         InterlockedIncrement(&g_dllRefCount);
-        apo_trace(pUnkOuter ? "VortexCaptureAPO::ctor (aggregated)" : "VortexCaptureAPO::ctor (standalone)");
     }
 
     ~VortexCaptureAPO() {
@@ -418,10 +395,7 @@ public:
         return S_OK;
     }
 
-    HRESULT STDMETHODCALLTYPE Initialize(UINT32 cbDataSize, BYTE* pbyData) override {
-        char buf[96];
-        snprintf(buf, sizeof(buf), "Initialize cbDataSize=%u hasData=%d", cbDataSize, pbyData ? 1 : 0);
-        apo_trace(buf);
+    HRESULT STDMETHODCALLTYPE Initialize(UINT32 /*cbDataSize*/, BYTE* /*pbyData*/) override {
         ensure_bus_open();
         return S_OK;
     }
@@ -464,7 +438,6 @@ public:
 
         const WAVEFORMATEX* wf = pFmt->GetAudioFormat();
         if (!is_ieee_float32_format(wf)) {
-            apo_trace("LockForProcess rejected non-float32 format");
             return APOERR_FORMAT_NOT_SUPPORTED;
         }
 
@@ -478,11 +451,6 @@ public:
             InterlockedIncrement(&m_bus->apo_active_instances);
             m_localReadPos = InterlockedCompareExchange64(&m_bus->producer_write_pos, 0, 0);
         }
-
-        char buf[96];
-        snprintf(buf, sizeof(buf), "LockForProcess OK sr=%u ch=%u bus=%d",
-                 m_sampleRate, m_channels, m_bus ? 1 : 0);
-        apo_trace(buf);
 
         m_fracPos = 0.0;
         m_prevL = 0.0f;
@@ -500,7 +468,6 @@ public:
             }
         }
         m_locked = false;
-        apo_trace("UnlockForProcess");
         return S_OK;
     }
 
@@ -705,11 +672,6 @@ private:
         auto* floatFmt = new (std::nothrow) VortexFloatAudioMediaType(targetCh, targetSr, targetMask);
         if (!floatFmt) return E_OUTOFMEMORY;
         *ppSupportedFormat = floatFmt;
-
-        char buf[120];
-        snprintf(buf, sizeof(buf), "validate_format S_FALSE (PCM %u-bit -> Float32 %uHz %uch)",
-                 reqWf->wBitsPerSample, targetSr, targetCh);
-        apo_trace(buf);
         return S_FALSE;
     }
 
@@ -790,7 +752,6 @@ public:
         // Per COM Aggregation rules, when aggregated (pUnkOuter != nullptr),
         // the caller MUST request IID_IUnknown.
         if (pUnkOuter != nullptr && !IsEqualIID(riid, IID_IUnknown)) {
-            apo_trace("CreateInstance rejected: aggregated request for non-IUnknown");
             return CLASS_E_NOAGGREGATION;
         }
 
@@ -818,7 +779,6 @@ private:
 extern "C" BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID /*lpvReserved*/) {
     if (fdwReason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(hinstDLL);
-        apo_trace("DllMain DLL_PROCESS_ATTACH");
     }
     return TRUE;
 }
@@ -834,7 +794,6 @@ extern "C" HRESULT __stdcall DllGetClassObject(REFCLSID rclsid, REFIID riid, LPV
         return CLASS_E_CLASSNOTAVAILABLE;
     }
 
-    apo_trace("DllGetClassObject");
     auto* factory = new (std::nothrow) VortexCaptureAPOFactory();
     if (!factory) return E_OUTOFMEMORY;
 

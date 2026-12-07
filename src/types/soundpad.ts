@@ -1,6 +1,5 @@
 export type ThemeMode = "dark" | "light" | "system";
 export type ClippingPolicy = "soft_limiter" | "hard_clamp" | "auto_normalize";
-export type AudioRoutingMode = "vb_cable" | "capture_apo";
 
 export type SortMode =
   | "custom_order"
@@ -78,15 +77,10 @@ export interface AppSettings {
   start_with_windows: boolean;
   minimize_to_tray: boolean;
   language: string;
-  routing_mode?: AudioRoutingMode;
   apo_mic_endpoint_guid?: string | null;
-  output_device_name: string | null;
   monitor_device_name: string | null;
   enable_local_monitoring: boolean;
   monitor_volume?: number;
-  input_mic_device_name?: string | null;
-  enable_mic_passthrough?: boolean;
-  mic_volume?: number;
   master_volume: number;
   allow_concurrent_playback: boolean;
   max_concurrent_voices: number;
@@ -100,19 +94,9 @@ export interface AudioDeviceInfo {
   id: string;
   name: string;
   is_default: boolean;
-  is_vb_cable: boolean;
   sample_rate: number;
   channels: number;
   status: string;
-}
-
-export interface VbCableStatus {
-  detected: boolean;
-  cable_input_device: AudioDeviceInfo | null;
-  default_output_device: AudioDeviceInfo | null;
-  diagnostic_message: string;
-  windows_listen_conflict?: boolean;
-  windows_listen_mic_name?: string | null;
 }
 
 export interface ApoMicEndpoint {
