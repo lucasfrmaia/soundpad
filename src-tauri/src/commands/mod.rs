@@ -296,6 +296,7 @@ pub fn toggle_sound_collection(
 
 #[tauri::command]
 pub async fn play_sound(
+    app: AppHandle,
     state: State<'_, AppState>,
     sound_id: String,
     override_gain: Option<f32>,
@@ -309,6 +310,7 @@ pub async fn play_sound(
         let path = Path::new(&sound.file_path);
         if !path.exists() {
             let _ = db.mark_missing_by_path(&sound.file_path);
+            let _ = app.emit("library:updated", ());
             return Err(AppError::NotFound(format!(
                 "O arquivo '{}' não foi encontrado no disco.",
                 sound.file_name
@@ -689,6 +691,11 @@ pub fn cancel_media_download(state: State<'_, AppState>, task_id: String) -> App
 #[tauri::command]
 pub fn list_download_tasks(state: State<'_, AppState>) -> AppResult<Vec<DownloadTaskStatus>> {
     Ok(state.downloads.list_tasks())
+}
+
+#[tauri::command]
+pub fn clear_download_history(state: State<'_, AppState>) -> AppResult<Vec<DownloadTaskStatus>> {
+    Ok(state.downloads.clear_finished_tasks())
 }
 
 // ---------------------------------------------------------------------------

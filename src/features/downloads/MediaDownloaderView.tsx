@@ -16,11 +16,14 @@ import {
   Square,
   Link2,
   FolderOpen,
+  Edit3,
+  Trash2,
 } from "lucide-react";
 import { useI18n } from "@/i18n";
 import {
   apiCancelMediaDownload,
   apiCheckExternalTools,
+  apiClearDownloadHistory,
   apiInstallYtDlp,
   apiListDownloadTasks,
   apiProbeMediaUrl,
@@ -159,7 +162,9 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
     try {
       const meta = await apiProbeMediaUrl(urlInput.trim());
       setPreview(meta);
-      setCustomFilename(meta.suggested_filename || meta.title);
+      setCustomFilename((prev) =>
+        prev.trim() ? prev : meta.suggested_filename || meta.title
+      );
       if (meta.platform === "instagram" || meta.platform === "youtube") {
         setSelectedPlatform(meta.platform);
       }
@@ -235,6 +240,22 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
     const updated = await apiListDownloadTasks();
     setTasks(updated);
   };
+
+  const handleClearHistory = async () => {
+    try {
+      const remaining = await apiClearDownloadHistory();
+      setTasks(remaining);
+    } catch {
+      // ignore
+    }
+  };
+
+  const hasFinishedTasks = tasks.some(
+    (item) =>
+      item.status === "completed" ||
+      item.status === "failed" ||
+      item.status === "cancelled"
+  );
 
   const isYoutube = selectedPlatform === "youtube";
 
@@ -338,6 +359,24 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
               </div>
             </div>
 
+            {/* Always-visible Custom Filename Input */}
+            <div className="p-1.5 rounded-xl bg-app-bg border border-app-border flex items-center gap-2 focus-within:border-app-accent transition-colors">
+              <div className="flex items-center flex-1 pl-2.5 gap-2 min-w-0">
+                <Edit3 className="w-3.5 h-3.5 text-app-accent shrink-0" />
+                <input
+                  type="text"
+                  value={customFilename}
+                  onChange={(e) => setCustomFilename(e.target.value)}
+                  aria-label={t("downloader.customNameLabel")}
+                  placeholder={t("downloader.customNamePlaceholder")}
+                  className="w-full py-1.5 bg-transparent text-xs text-app-text placeholder:text-app-subtle focus:outline-none"
+                />
+              </div>
+              <span className="pr-2.5 text-[11px] font-mono text-app-subtle shrink-0">
+                .{targetFormat}
+              </span>
+            </div>
+
             {/* Codec Selector */}
             <div className="flex items-center justify-center gap-2 pt-1">
               <span className="text-[11px] text-app-subtle font-medium">
@@ -404,7 +443,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
 
           {/* Metadata Preview */}
           {preview && (
-            <div className="mt-5 p-4 rounded-xl bg-app-card border border-app-accent/40 text-left space-y-2.5">
+            <div className="mt-5 p-3.5 rounded-xl bg-app-inset border border-app-accent/40 text-left space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-app-accent flex items-center gap-1">
                   <Sparkles className="w-3 h-3" /> {t("downloader.previewReady")}
@@ -415,17 +454,6 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
               </div>
               <div className="text-xs font-bold text-app-text">
                 {preview.title}
-              </div>
-              <div>
-                <label className="block text-[10px] font-semibold uppercase tracking-wider text-app-subtle mb-1">
-                  {t("downloader.customNameLabel")}
-                </label>
-                <input
-                  type="text"
-                  value={customFilename}
-                  onChange={(e) => setCustomFilename(e.target.value)}
-                  className="w-full h-8 px-3 rounded-lg bg-app-bg border border-app-border text-xs text-app-text font-mono focus:outline-none focus:border-app-accent"
-                />
               </div>
             </div>
           )}
@@ -476,8 +504,20 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
         {/* Active Queue */}
         {tasks.length > 0 && (
           <div className="mt-6 space-y-2">
-            <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-app-subtle px-1">
-              {t("downloader.sessionHistory", { count: tasks.length })}
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-app-subtle">
+                {t("downloader.sessionHistory", { count: tasks.length })}
+              </div>
+              {hasFinishedTasks && (
+                <button
+                  type="button"
+                  onClick={handleClearHistory}
+                  className="h-6 px-2.5 rounded-md bg-app-card hover:bg-red-500/15 border border-app-border hover:border-red-500/35 text-[11px] font-semibold text-app-muted hover:text-red-300 flex items-center gap-1.5 transition-colors"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>{t("downloader.clearHistory")}</span>
+                </button>
+              )}
             </div>
 
             {tasks.map((task) => {

@@ -2,7 +2,7 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use chrono::Utc;
 use notify::{Config, Event, RecommendedWatcher, RecursiveMode, Watcher};
 use parking_lot::Mutex;
@@ -307,18 +307,26 @@ impl LibraryWatcher {
         }
 
         let folder_for_cb = folder.clone();
-        let last_event = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(5)));
         let on_change = Arc::new(on_change);
+        let pending_gen = Arc::new(std::sync::atomic::AtomicU64::new(0));
 
         let mut watcher = RecommendedWatcher::new(
             move |res: Result<Event, notify::Error>| {
                 if let Ok(_event) = res {
-                    let mut last = last_event.lock();
-                    if last.elapsed() >= Duration::from_millis(350) {
-                        *last = Instant::now();
-                        let _ = scan_and_reconcile_directory(&db, &folder_for_cb);
-                        on_change();
-                    }
+                    // Trailing-edge debounce (400ms): guarantees rapid create+delete sequences
+                    // always reconcile cleanly after filesystem settles instead of dropping deletes.
+                    let gen = pending_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                    let pending_check = pending_gen.clone();
+                    let db_bg = db.clone();
+                    let folder_bg = folder_for_cb.clone();
+                    let cb_bg = on_change.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(400));
+                        if pending_check.load(std::sync::atomic::Ordering::SeqCst) == gen {
+                            let _ = scan_and_reconcile_directory(&db_bg, &folder_bg);
+                            cb_bg();
+                        }
+                    });
                 }
             },
             Config::default(),

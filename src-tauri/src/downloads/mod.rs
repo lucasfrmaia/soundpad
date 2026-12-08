@@ -384,13 +384,13 @@ impl DownloadManager {
             let dummy = target_folder.join(format!("{}.{}", safe_stem, format_clean));
             let final_dest = resolve_non_conflicting_path(&target_folder, &dummy);
 
-            // Build output template `<dest_without_ext>.%(ext)s` safely even if video title contains dots
-            let final_dest_str = final_dest.to_string_lossy().to_string();
-            let suffix = format!(".{}", format_clean);
-            let base_no_ext = final_dest_str
-                .strip_suffix(&suffix)
-                .unwrap_or(&final_dest_str);
-            let output_template = format!("{}.%(ext)s", base_no_ext);
+            // Download & convert inside an isolated temp directory so LibraryWatcher NEVER sees
+            // intermediate .m4a/.mp4/.webm/.part files and never creates duplicate ghost entries!
+            let staging_dir = std::env::temp_dir().join(format!("vortex_dl_{}", task_id_worker));
+            let _ = std::fs::create_dir_all(&staging_dir);
+            let staged_base = staging_dir.join("media");
+            let staged_expected = staging_dir.join(format!("media.{}", format_clean));
+            let output_template = format!("{}.%(ext)s", staged_base.to_string_lossy());
 
             let mut cmd = Command::new(&yt_dlp);
             cmd.args([
@@ -473,36 +473,86 @@ impl DownloadManager {
                         .unwrap_or(false);
 
                     if was_cancelled {
-                        let _ = std::fs::remove_file(&final_dest);
+                        let _ = std::fs::remove_dir_all(&staging_dir);
                         return;
                     }
 
-                    if exit_ok && final_dest.exists() {
-                        match import_or_update_single_file(&db, &final_dest) {
-                            Ok(mut record) => {
-                                // Ensure displayed title matches the exact clean video title
-                                if let Ok(renamed) =
-                                    db.rename_sound(&record.id, &resolved_title, None, None)
-                                {
-                                    record = renamed;
-                                }
-                                if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
-                                    t.progress_percent = 100.0;
-                                    t.status = "completed".into();
-                                    t.status_detail = format!("Salvo em {}", final_dest.display());
-                                    t.imported_sound = Some(record);
+                    // Locate the finished audio file inside the isolated staging folder
+                    let staged_audio = if staged_expected.exists() {
+                        Some(staged_expected.clone())
+                    } else {
+                        std::fs::read_dir(&staging_dir)
+                            .ok()
+                            .and_then(|rd| {
+                                rd.flatten()
+                                    .map(|e| e.path())
+                                    .find(|p| {
+                                        p.is_file()
+                                            && p.extension()
+                                                .and_then(|e| e.to_str())
+                                                .map(|ext| ext.eq_ignore_ascii_case(&format_clean))
+                                                .unwrap_or(false)
+                                    })
+                            })
+                    };
+
+                    if exit_ok {
+                        if let Some(src_audio) = staged_audio {
+                            // Re-resolve non-conflicting path right before moving into library folder
+                            let dest_path = resolve_non_conflicting_path(&target_folder, &final_dest);
+                            let move_res = std::fs::rename(&src_audio, &dest_path).or_else(|_| {
+                                // Cross-volume fallback (e.g. C:\Temp -> D:\Music)
+                                std::fs::copy(&src_audio, &dest_path).map(|_| ())
+                            });
+                            let _ = std::fs::remove_dir_all(&staging_dir);
+
+                            match move_res {
+                                Ok(()) => match import_or_update_single_file(&db, &dest_path) {
+                                    Ok(mut record) => {
+                                        if let Ok(renamed) =
+                                            db.rename_sound(&record.id, &resolved_title, None, None)
+                                        {
+                                            record = renamed;
+                                        }
+                                        if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
+                                            t.progress_percent = 100.0;
+                                            t.status = "completed".into();
+                                            t.status_detail =
+                                                format!("Salvo em {}", dest_path.display());
+                                            t.imported_sound = Some(record);
+                                        }
+                                    }
+                                    Err(err) => {
+                                        if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
+                                            t.status = "failed".into();
+                                            t.error_message = Some(err.to_string());
+                                            t.status_detail =
+                                                "Falha ao registrar áudio na biblioteca.".into();
+                                        }
+                                    }
+                                },
+                                Err(err) => {
+                                    if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
+                                        t.status = "failed".into();
+                                        t.error_message = Some(format!(
+                                            "Não foi possível mover o áudio para a pasta escolhida: {err}"
+                                        ));
+                                        t.status_detail = "Falha ao salvar arquivo final.".into();
+                                    }
                                 }
                             }
-                            Err(err) => {
-                                if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
-                                    t.status = "failed".into();
-                                    t.error_message = Some(err.to_string());
-                                    t.status_detail =
-                                        "Falha ao registrar áudio na biblioteca.".into();
-                                }
+                        } else {
+                            let _ = std::fs::remove_dir_all(&staging_dir);
+                            if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
+                                t.status = "failed".into();
+                                t.error_message = Some(
+                                    "O download terminou, mas o arquivo de áudio convertido não foi encontrado.".into(),
+                                );
+                                t.status_detail = "Falha na conversão do áudio.".into();
                             }
                         }
                     } else {
+                        let _ = std::fs::remove_dir_all(&staging_dir);
                         if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
                             t.status = "failed".into();
                             t.error_message = Some(
@@ -513,6 +563,7 @@ impl DownloadManager {
                     }
                 }
                 Err(e) => {
+                    let _ = std::fs::remove_dir_all(&staging_dir);
                     if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
                         t.status = "failed".into();
                         t.error_message = Some(format!("Erro ao iniciar processo yt-dlp: {e}"));
@@ -535,6 +586,16 @@ impl DownloadManager {
             }
         }
         Ok(())
+    }
+
+    pub fn clear_finished_tasks(&self) -> Vec<DownloadTaskStatus> {
+        let mut map = self.tasks.lock();
+        map.retain(|_, v| {
+            matches!(v.status.as_str(), "fetching" | "downloading" | "converting")
+        });
+        let mut list: Vec<DownloadTaskStatus> = map.values().cloned().collect();
+        list.sort_by(|a, b| b.task_id.cmp(&a.task_id));
+        list
     }
 
     pub fn list_tasks(&self) -> Vec<DownloadTaskStatus> {

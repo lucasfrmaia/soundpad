@@ -1,4 +1,24 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke as rawInvoke } from "@tauri-apps/api/core";
+
+/**
+ * Wraps Tauri's invoke() so structured Rust AppError objects ({ code, message })
+ * are always normalized into standard Error instances (never "[object Object]").
+ */
+async function invoke<T>(
+  cmd: string,
+  args?: Record<string, unknown>
+): Promise<T> {
+  try {
+    return await rawInvoke<T>(cmd, args);
+  } catch (err) {
+    if (err instanceof Error) throw err;
+    if (typeof err === "string") throw new Error(err);
+    if (err && typeof err === "object" && "message" in err) {
+      throw new Error(String((err as { message: unknown }).message));
+    }
+    throw new Error(String(err));
+  }
+}
 import {
   ApoProbeResult,
   ApoSystemStatus,
@@ -787,6 +807,19 @@ class LocalAudioRuntime {
   public listDownloads(): DownloadTaskStatus[] {
     return Array.from(this.downloadTasks.values());
   }
+
+  public clearFinishedDownloads(): DownloadTaskStatus[] {
+    for (const [id, task] of this.downloadTasks.entries()) {
+      if (
+        task.status === "completed" ||
+        task.status === "failed" ||
+        task.status === "cancelled"
+      ) {
+        this.downloadTasks.delete(id);
+      }
+    }
+    return this.listDownloads();
+  }
 }
 
 export const localRuntime = new LocalAudioRuntime();
@@ -1269,6 +1302,13 @@ export async function apiListDownloadTasks(): Promise<DownloadTaskStatus[]> {
     return invoke<DownloadTaskStatus[]>("list_download_tasks");
   }
   return localRuntime.listDownloads();
+}
+
+export async function apiClearDownloadHistory(): Promise<DownloadTaskStatus[]> {
+  if (isTauriRuntime()) {
+    return invoke<DownloadTaskStatus[]>("clear_download_history");
+  }
+  return localRuntime.clearFinishedDownloads();
 }
 
 export async function apiLoadWaveformForEditor(

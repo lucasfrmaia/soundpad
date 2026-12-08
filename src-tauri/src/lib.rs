@@ -108,6 +108,7 @@ pub fn run() {
             commands::start_media_download,
             commands::cancel_media_download,
             commands::list_download_tasks,
+            commands::clear_download_history,
             commands::load_waveform_for_editor,
             commands::split_editor_clips,
             commands::preview_editor_timeline,
