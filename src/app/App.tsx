@@ -24,7 +24,6 @@ import { resolveLocale, useI18n } from "@/i18n";
 import {
   apiCreateCollection,
   apiDeleteSoundPermanently,
-  apiGetApoStatus,
   apiGetSettings,
   apiImportAudioFiles,
   apiImportBrowserFileObjects,
@@ -81,11 +80,6 @@ export const App: React.FC = () => {
   const { data: collections = [] } = useQuery({
     queryKey: ["collections"],
     queryFn: apiListCollections,
-  });
-
-  const { data: apoStatus } = useQuery({
-    queryKey: ["apo_status"],
-    queryFn: apiGetApoStatus,
   });
 
   useEngineSyncAndShortcuts(settings, sounds);
@@ -354,10 +348,15 @@ export const App: React.FC = () => {
     start_with_windows: false,
     minimize_to_tray: false,
     language: "pt-BR",
+    routing_mode: "vb_cable",
     apo_mic_endpoint_guid: null,
+    output_device_name: null,
     monitor_device_name: null,
     enable_local_monitoring: true,
     monitor_volume: 1.0,
+    input_mic_device_name: null,
+    enable_mic_passthrough: true,
+    mic_volume: 1.0,
     master_volume: 1.0,
     allow_concurrent_playback: true,
     max_concurrent_voices: 8,
@@ -370,11 +369,14 @@ export const App: React.FC = () => {
   const showOnboarding =
     isTauriRuntime() && settings !== undefined && !settings.library_path;
   const outputLabel =
-    activeOutputDevice || "Capture APO (Plug & Play)";
-  const isApoActive = Boolean(
-    apoStatus?.endpoints?.some((e) => e.apo_installed) ||
-      effectiveSettings.apo_mic_endpoint_guid
-  );
+    activeOutputDevice ||
+    effectiveSettings.output_device_name ||
+    "CABLE Input (VB-Audio Virtual Cable)";
+  const isCaptureApoMode = effectiveSettings.routing_mode === "capture_apo";
+  const isVbCable =
+    isCaptureApoMode ||
+    outputLabel.toLowerCase().includes("cable") ||
+    outputLabel.toLowerCase().includes("vb-audio");
 
   const activeVoiceCount = Object.keys(activeVoices).length;
   const monitorVolPct = Math.max(
@@ -576,11 +578,10 @@ export const App: React.FC = () => {
         >
           {activeTab === "app_bridge" ? (
             <AppAudioBridgeView
+              settings={effectiveSettings}
               outputDeviceName={outputLabel}
-              isApoActive={isApoActive}
-              onOpenSettings={() =>
-                useSoundpadStore.getState().setActiveTab("settings")
-              }
+              isVbCableActive={isVbCable}
+              onUpdateSettings={handleUpdateSettings}
             />
           ) : activeTab === "downloader" ? (
             <MediaDownloaderView
@@ -614,7 +615,7 @@ export const App: React.FC = () => {
               sounds={sounds}
               collections={collections}
               outputDeviceName={outputLabel}
-              isApoActive={isApoActive}
+              isVbCableActive={isVbCable}
               onPlayToggle={handlePlayToggle}
               onStopSound={handleStopSound}
               onToggleFavorite={handleToggleFavorite}

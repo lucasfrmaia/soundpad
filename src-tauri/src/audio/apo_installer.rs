@@ -240,6 +240,7 @@ fn run_elevated_helper(action: &str, endpoint_guid: &str, dll_src: Option<&Path>
 #[cfg(target_os = "windows")]
 mod win_apo {
     use super::*;
+    use crate::devices::is_vb_cable_device_name;
     use std::os::windows::process::CommandExt;
     use std::process::Command;
     use std::time::{Duration, Instant};
@@ -511,6 +512,11 @@ mod win_apo {
                             .ok()
                             .and_then(|st| read_prop_string(&st, &PKEY_DEVICE_FRIENDLY_NAME))
                             .unwrap_or_else(|| "Microfone".to_string());
+
+                        // Only list real physical microphones (exclude VB-CABLE Output)
+                        if is_vb_cable_device_name(&name) {
+                            continue;
+                        }
 
                         let endpoint_guid = extract_guid_from_endpoint_id(&endpoint_id);
                         let fx_key = format!(

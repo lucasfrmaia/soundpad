@@ -91,6 +91,8 @@ pub fn run() {
             commands::stop_all_sounds,
             commands::get_playback_snapshot,
             commands::get_audio_devices,
+            commands::get_input_audio_devices,
+            commands::get_vb_cable_status,
             commands::get_apo_status,
             commands::install_capture_apo,
             commands::uninstall_capture_apo,

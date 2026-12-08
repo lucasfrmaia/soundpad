@@ -1,316 +1,176 @@
 # Vortex Soundpad — Desktop Audio Studio
 
-<p align="center">
-  <strong>Soundpad open-source Plug &amp; Play de alta performance para Windows 10/11</strong><br/>
-  Construído com <strong>Rust + Tauri 2 + Capture APO nativo (C++)</strong> no backend e <strong>React 18 + TypeScript + Tailwind CSS</strong> no frontend.
-</p>
+**Vortex Soundpad** é um aplicativo **open-source** para **Windows 10/11** desenvolvido com **Tauri 2 + Rust + C++ Capture APO + React 18 + TypeScript + Tailwind CSS**, focado em reprodução de áudio de baixíssima latência, roteamento dual para microfone (**VB-CABLE / `CABLE Input`** e **Capture APO Plug & Play**), captura de áudio por aplicativo (**App Mic**), download direto por URL e edição não-destrutiva de waveform.
 
-<p align="center">
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3" /></a>
-  <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20(x64)-0078D6?logo=windows&logoColor=white" alt="Windows 10/11" />
-  <img src="https://img.shields.io/badge/Audio-Native%20Capture%20APO-A3E635?logoColor=black" alt="Native Capture APO" />
-  <img src="https://img.shields.io/badge/Tauri-2.x-FFC131?logo=tauri&logoColor=black" alt="Tauri 2" />
-  <img src="https://img.shields.io/badge/Rust-2021-DEA584?logo=rust&logoColor=black" alt="Rust" />
-  <img src="https://img.shields.io/badge/React-18.3-61DAFB?logo=react&logoColor=black" alt="React 18" />
-  <img src="https://img.shields.io/badge/TypeScript-5.6-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
-</p>
+> **Criado por:** Lucas Maia • **Discord:** `yLexter` • **Versão:** `1.0.0` • **Licença:** [GNU GPL v3.0](LICENSE)
 
 ---
 
-O **Vortex Soundpad** é um estúdio desktop completo e **100% Plug & Play** de soundboard projetado para chamadas no **Discord**, jogos online, gravações e transmissões ao vivo. Ele utiliza um **Windows Capture APO nativo** (`vortex_capture_apo.dll`) acoplado diretamente ao seu **microfone físico real** dentro do serviço de áudio do Windows (`audiodg.exe`) — **sem precisar de VB-CABLE, sem microfone virtual e sem trocar o microfone no Discord**.
+## Principais Recursos
 
-Além do motor de áudio em **Rust** de baixa latência, o app inclui captura nativa de áudio por aplicativo (**App Mic** via WASAPI Process Loopback), alteração de velocidade preservando o tom da voz (**WSOLA DSP**), controle independente de volume do retorno nos fones, editor não-destrutivo de waveform em tempo real, importador de áudio por URL (**YouTube / Instagram Reels** com `yt-dlp` embutido) e suporte multilíngue extensível.
-
----
-
-## Sumário
-
-- [Principais Funcionalidades](#principais-funcionalidades)
-- [Arquitetura do Fluxo de Áudio (Capture APO)](#arquitetura-do-fluxo-de-áudio-capture-apo)
-- [Stack Tecnológica](#stack-tecnológica)
-- [Estrutura do Projeto](#estrutura-do-projeto)
-- [Instalação e Configuração (Plug & Play)](#instalação-e-configuração-plug--play)
-- [Dica para Discord (Áudio Limpo sem Abafar)](#dica-para-discord-áudio-limpo-sem-abafar)
-- [Atalhos de Teclado](#atalhos-de-teclado)
-- [Internacionalização (i18n) e Como Adicionar Idiomas](#internacionalização-i18n-e-como-adicionar-idiomas)
-- [Desenvolvimento e Build](#desenvolvimento-e-build)
-- [Armazenamento Local e Dados](#armazenamento-local-e-dados)
-- [Serviços & Termos de Uso](#serviços--termos-de-uso)
-- [Autor e Créditos](#autor-e-créditos)
-- [Como Contribuir](#como-contribuir)
-- [Licença (GNU GPL v3.0)](#licença-gnu-gpl-v30)
-
----
-
-## Principais Funcionalidades
-
-### 1. Injeção Direta no Microfone Físico (Native Windows Capture APO — Plug & Play)
-- **Zero driver virtual externo**: injeta os sons do Soundpad e do **App Mic** diretamente no seu microfone físico real usando uma DLL COM nativa x64 (`vortex_capture_apo.dll`) carregada pelo `audiodg.exe`.
-- **Barramento broadcast SPMC lock-free em memória compartilhada** (`Global\VortexSoundpadApoBusV1`): zero alocações e zero locks na thread real-time de áudio; múltiplos programas (Discord, OBS, jogos, Gravador de Voz) podem usar o microfone simultaneamente sem interferência.
-- **Ativação e restauração em 1 clique nas Configurações**: instala/registra o APO com backup automático das chaves originais do Registro, reinicia o serviço `Audiosrv`, permite testar a conexão ao vivo (**Testar Conexão APO**) e restaurar o microfone ao estado original a qualquer momento.
-- **Sem voz duplicada**: sua voz continua passando nativamente pelo microfone físico (passthrough bit-exato quando nenhum som está tocando).
-
-### 2. Soundboard & Biblioteca Inteligente
-- **Formatos suportados nativamente** (`Symphonia`): `MP3`, `WAV`, `FLAC`, `OGG` e `M4A/AAC`.
-- **Sincronização em tempo real (`notify`)**: monitora a pasta da biblioteca e reconcilia arquivos adicionados, removidos ou renomeados via fingerprint parcial **SHA-256**, preservando favoritos, coleções, volume, velocidade e ordem personalizada.
-- **Organização & UX**:
-  - Coleções personalizadas, Favoritos, busca *accent-insensitive*, 8 modos de ordenação + **Drag-and-Drop** (`@dnd-kit`), visualização em Grade/Lista.
-  - Recolhimento automático dos outros cards abertos ao clicar em **Play**.
-  - Modal espaçoso de **Renomeação** e modal **Informações do Áudio (`i`)** com caminho completo, cópia em 1 clique, formato, duração, tamanho, taxa de amostragem, canais, coleções e abertura direta no **Windows Explorer** (`/select`).
-
-### 3. Motor de Áudio Nativo, WSOLA DSP & Retorno Independente nos Fones
-- **Volume Individual (`0%–200%`, passo `1%`)** e **Velocidade Individual (`0.50x–2.00x`)** com barras perfeitamente simétricas (`100%` / `1.00x` no centro exato).
-- **WSOLA (Waveform Similarity Overlap-Add)** com correlação cruzada normalizada e crossfade de 16 ms: altera a velocidade preservando o pitch original sem estalos.
-- **Volume do Retorno nos Fones independente (`0%–200%`)**: controle na **Barra Superior** (com mute rápido em 1 clique) e nas **Configurações** que ajusta **apenas** o que você ouve nos seus fones, sem alterar o volume enviado ao microfone.
-- **Proteção contra Clipping configurável** (*Soft Limiter Tanh*, *Hard Clamp*, *Auto-Normalize*) e **persistência independente** de Volume e Velocidade.
-
-### 4. App Mic — Áudio de Qualquer Aplicativo no Microfone
-- Usa **WASAPI Process Loopback** nativo do Windows 10/11 para capturar o áudio isolado de um programa aberto (ex.: **Chrome, Opera, Edge, Firefox, Spotify, VLC, jogos**) e injetar direto no seu microfone físico via Capture APO — sem eco nos seus fones.
-- **Segurança anti-esquecimento**: desativa **imediatamente** ao sair da aba **App Mic** ou ao fechar o app, com VU meter ao vivo, selo vermelho pulsante e **badge dinâmico no ícone da janela / barra de tarefas do Windows**.
-- **Aviso de risco de eco** em apps de chamada de voz (Discord, Teams, Zoom).
-
-### 5. Editor de Waveform Não-Destrutivo com Preview em Tempo Real
-- Waveform multi-resolução em **Canvas 2D** com agulha animada a **60 FPS** e barra de progresso em tempo real.
-- Divisão na agulha (**`S`**), movimentação de clipes, exclusão (**`Delete`**), *Ripple Delete* (**`Shift+Delete`**), **Undo/Redo** (`Ctrl+Z` / `Ctrl+Y`) e exportação como novo arquivo ou substituição segura.
-
-### 6. Importador de Mídia por URL (`yt-dlp` embutido + `ffmpeg`)
-- Baixa áudios de links do **YouTube**, **Instagram Reels** e demais sites suportados pelo `yt-dlp`, nomeando automaticamente com o título real do vídeo e salvando na pasta escolhida.
-- **`yt-dlp.exe` já embutido no instalador** (com fallback de instalação em 1 clique).
-
-### 7. Internacionalização (i18n), Tutorial Integrado & Termos de Uso
-- Tradução completa em **Português (BR)** e **English (US)** com troca instantânea nas Configurações e persistência em SQLite.
-- **Aba Guia / Tutorial interativo** dentro do próprio aplicativo com passo a passo para ativar o Capture APO, ajustar o Discord, usar o Soundboard, App Mic e Editor de Waveform.
-- **Aba Sobre & Termos de Uso** dedicada na barra lateral esquerda com versão do programa, transparência dos componentes locais, licença GPL v3.0 e créditos do criador.
+- **Motor Dual de Injeção no Microfone (escolha nas Configurações):**
+  - **Modo VB-CABLE (`CABLE Input` → `CABLE Output`) — Máxima Compatibilidade:**
+    - Mixa os sons do Soundpad e sua voz física (**Passthrough de Microfone**) diretamente para o `CABLE Input`, chegando limpo no `CABLE Output` do Discord, jogos e gravadores.
+    - **Proteção anti-voz duplicada (WASAPI):** detecta automaticamente se o recurso *"Escutar o dispositivo"* do Windows está ativo no microfone físico e pausa o repasse interno para evitar eco/voz duplicada.
+    - Funciona **independentemente** de APOs do Windows ou do modo `RAW` do Discord.
+  - **Modo Plug & Play (Capture APO Nativo — `vortex_capture_apo.dll`):**
+    - Injeta o áudio do Soundpad diretamente no seu **microfone físico real** dentro do Windows Audio Engine (`audiodg.exe`) via memória compartilhada local (`Global\VortexSoundpadApoBusV1`), sem precisar de cabo virtual.
+    - Suporta **COM Aggregation**, negociação automática `PCM 16/24-bit → Float32` e instalação/restauração completa em 1 clique (**Ativar neste Microfone (Admin)** / **Restaurar Original** + **Testar Conexão APO**).
+    - **100% transparente quando parado:** em repouso, faz cópia direta do microfone sem alterar ganho, equalização ou latência.
+- **Volume de Retorno no Fone Independente (`Retorno Fone`):**
+  - Controle dedicado no topo da janela (com clique rápido para silenciar) e nas Configurações (0%–200%), alterando **apenas o que você escuta no fone** sem modificar o volume que vai para o microfone.
+- **Engine de Áudio DSP em Rust (Multivoz + WSOLA):**
+  - Mixer multivoz simultâneo (até 16 vozes) com proteção anti-clipping (*Soft Limiter Tanh*, *Hard Clamp* ou *Auto Normalize*).
+  - **Controle de Velocidade WSOLA (0.50x – 2.00x)** preservando o tom natural da voz + **Ganho Individual (0% – 200%)**.
+  - Colapso automático de outros cards ao clicar em Play em um novo som.
+- **App Mic (WASAPI Process Loopback):**
+  - Transmite o áudio de um aplicativo específico aberto no Windows (navegador, Spotify, jogo) direto para o seu microfone (`CABLE Output` ou microfone físico no modo APO), com **Modo Seguro** que encerra a transmissão automaticamente ao sair da aba e alerta de risco de eco para apps de voz.
+- **Importador de Mídia por URL (YouTube / Shorts / Instagram Reels):**
+  - Extrai o áudio via `yt-dlp` + `FFmpeg`, preenche o título real automaticamente e adiciona direto à biblioteca.
+- **Editor de Waveform Não-Destrutivo:**
+  - Timeline visual com reprodução ao vivo (`Espaço`), corte na agulha (`S`), remoção normal (`Delete`) ou Ripple (`Shift+Delete`), `Ctrl+Z`/`Ctrl+Y` e exportação (*Substituir Original* ou *Salvar como Novo*).
+- **Organização, Metadados, Manual e Transparência:**
+  - Biblioteca sincronizada em SQLite local, Coleções, Favoritos, busca instantânea, atalhos globais de teclado, **Modal amplo para Renomear** e **Modal de Informações do Áudio (`i`)** no menu `⋮`.
+  - Aba dedicada **Tutorial / Manual** cobrindo ambos os modos e todas as exceções conhecidas do Windows/Discord.
+  - Aba dedicada **Sobre & Termos de Uso** na barra lateral esquerda com versão, créditos, componentes locais e privacidade.
+  - Interface bilíngue (**Português BR** e **English US**) e temas **Escuro Obsidian**, **Claro** ou **Sistema**.
 
 ---
 
-## Arquitetura do Fluxo de Áudio (Capture APO)
+## Como Configurar e Usar
 
-```mermaid
-flowchart LR
-    subgraph App["Vortex Soundpad (Rust / CPAL)"]
-        SP["Soundboard / Editor<br/>(Symphonia + WSOLA DSP)"]
-        APP["App Mic<br/>(WASAPI Process Loopback)"]
-        MIX["AudioMixer<br/>(Multivoz + Master Volume)"]
-        HOST["APO Host Engine<br/>(Render + Monitor Gain)"]
-    end
+### Opção A — Modo VB-CABLE (`CABLE Input` → `CABLE Output`) — Recomendado p/ Máxima Compatibilidade
 
-    subgraph IPC["Memória Compartilhada (SPMC Lock-Free)"]
-        SHM["Global\\VortexSoundpadApoBusV1<br/>(Ring Buffer Stereo Float32)"]
-    end
+1. Baixe e instale o driver gratuito **[VB-CABLE Virtual Audio Device](https://vb-audio.com/Cable/)** (reinicie o PC se o instalador pedir).
+2. Abra o **Vortex Soundpad** → **Configurações** → **Modo de Áudio & Integração com Microfone**:
+   - Selecione **VB-CABLE (Cabo Virtual)**.
+   - Confirme **`CABLE Input (VB-Audio Virtual Cable)`** como **Dispositivo de Saída Principal**.
+   - Ative **Mixar seu Microfone Físico no VB-CABLE** e escolha seu microfone real (para enviar sua voz + soundpad juntos).
+   - Ative **Monitoramento Local** e selecione seu fone de ouvido (para ouvir os sons sem eco da sua própria voz).
+3. No **Discord**, jogos ou gravadores, selecione **`CABLE Output (VB-Audio Virtual Cable)`** como **Dispositivo de Entrada**.
 
-    subgraph Windows["Windows Audio Engine"]
-        PHONE["Seus Fones de Ouvido<br/>(Monitoramento Local — só Soundpad)"]
-        MIC["Microfone Físico Real"]
-        APO["vortex_capture_apo.dll<br/>(Capture SFX APO em audiodg.exe)"]
-        APPS["Discord / Jogos / OBS / Gravador<br/>(Usando seu Microfone Normal!)"]
-    end
+### Opção B — Modo Plug & Play (Capture APO — Sem Cabo Virtual)
 
-    SP --> MIX --> HOST
-    APP --> HOST
-    HOST -->|"Somente Soundpad × Volume Fone"| PHONE
-    HOST -->|"Soundpad + App Mic"| SHM
-    MIC --> APO
-    SHM --> APO
-    APO -->|"Sua Voz Real + Soundpad + App Mic"| APPS
-```
+1. Abra o **Vortex Soundpad** → **Configurações** → **Modo de Áudio & Integração com Microfone**:
+   - Selecione **Modo Plug & Play (Capture APO)**.
+   - Escolha seu microfone físico real e clique em **Ativar neste Microfone (Admin)** (aceite o UAC uma única vez — o serviço `Audiosrv` será reiniciado automaticamente).
+   - Clique em **Testar Conexão APO** para validar a comunicação ao vivo com o `audiodg.exe`.
+2. Mantenha o seu **microfone físico normal** selecionado no Discord, jogos e gravadores.
+3. No **Discord** (obrigatório no modo Capture APO): desative **"Ignorar processamento de entrada de áudio do sistema"** e reinicie o Discord completamente (veja abaixo).
 
----
+### Configuração Recomendada no Discord (`Configurações → Voz e Vídeo`)
 
-## Stack Tecnológica
-
-| Camada | Tecnologias |
-| :--- | :--- |
-| **Desktop Runtime** | [Tauri 2](https://v2.tauri.app/) (`tauri`, `plugin-dialog`, `plugin-fs`, `plugin-shell`, `plugin-global-shortcut`) |
-| **Native Audio APO** | **C++ (MSVC x64, `/MT`)**, COM Aggregation, `IAudioProcessingObject` / `IAudioProcessingObjectRT` / `IAudioSystemEffects2`, Global Shared Memory |
-| **Backend & DSP** | **Rust** (Edition 2021), `cpal`, `symphonia`, `hound`, `windows` (`0.54` Win32/WASAPI), `parking_lot`, `crossbeam-channel` |
-| **Persistência & FS** | `rusqlite` (SQLite bundled), `notify`, `sha2`, `trash` |
-| **Frontend** | **React 18**, **TypeScript 5.6**, **Vite 5**, **Tailwind CSS 3**, `lucide-react`, `zustand`, `@tanstack/react-query`, `@dnd-kit` |
-| **Mídia Externa** | `yt-dlp` (embutido no instalador) + `ffmpeg` |
+| Opção no Discord | Valor Recomendado | Motivo |
+| :--- | :--- | :--- |
+| **Dispositivo de Entrada** | `CABLE Output` (modo VB-CABLE) ou Microfone Físico (modo APO) | Recebe sua voz + sons do Vortex |
+| **Ignorar processamento de entrada de áudio do sistema** | **DESATIVADO** *(obrigatório no modo APO)* | Quando ligado, o Discord usa modo `RAW` e pula APOs do Windows. **Reinicie o Discord completamente** após mudar! |
+| **Subsistema de Áudio** *(se visível)* | **Padrão (Standard)** | Evita bloqueio de pipeline de áudio |
+| **Supressão de Ruído (Krisp)** | **Nenhum / Desativado** | Evita abafar ou apagar músicas e efeitos sonoros |
+| **Cancelamento de Eco** | **Desativado** | Evita cortar o soundpad |
+| **Controle Automático de Ganho** | **Desativado** | Evita oscilações bruscas de volume |
+| **Sensibilidade de Entrada** | **Manual** (desative automático e arraste para a esquerda, ex.: `-65 dB`) | Evita cortar sons baixos ou tocados sem você falar |
 
 ---
 
-## Estrutura do Projeto
+## Exceções Conhecidas e Solução de Problemas
+
+### 1. Funciona no Gravador de Som do Windows, mas NÃO sai nada no Discord (Modo Capture APO)
+- **Causa:** O Discord ativa por padrão **"Ignorar processamento de entrada de áudio do sistema"** (*Bypass System Audio Input Processing*), abrindo o microfone em **modo RAW** (`AUDCLNT_STREAMOPTIONS_RAW`). Por especificação do Windows, streams `RAW` ignoram todos os SFX APOs de captura.
+- **Solução:**
+  1. Em `Discord → Configurações → Voz e Vídeo → Avançado`, **desative** *"Ignorar processamento de entrada de áudio do sistema"*.
+  2. **Feche o Discord completamente** (clique com o botão direito no ícone perto do relógio → **Sair do Discord**) e abra novamente.
+  3. **Alternativa:** alterne para o **Modo VB-CABLE (`CABLE Input`)**, que funciona normalmente mesmo com essa opção ativada no Discord.
+
+### 2. Capture APO não responde ao teste / Windows 11 com `Voice Clarity` ou `Aprimoramentos Desativados`
+- **Causa:** No Windows 11, se **Aprimoramentos de áudio** estiver em `Desativado` ou `Voice Clarity`, o Windows não carrega o `vortex_capture_apo.dll` dentro do `audiodg.exe`.
+- **Solução:** Vá em `Configurações do Windows → Sistema → Som → Entrada → [Seu Microfone] → Aprimoramentos de áudio` e selecione **"Efeitos Padrão do Dispositivo"**. *(Isso não altera a qualidade nem adiciona latência à sua voz: quando nenhum som está tocando, o APO apenas repassa o sinal cru do microfone).* Se o driver da placa-mãe impedir essa alteração, use o **Modo VB-CABLE**.
+
+### 3. Voz duplicada ou com eco nas chamadas (Modo VB-CABLE)
+- **Causa:** A opção **"Escutar o dispositivo"** do Windows (`Win + R` → `mmsys.cpl` → aba **Gravação** → `[Seu Microfone]` → **Propriedades** → aba **Escutar**) está ativada ao mesmo tempo que o repasse interno do Vortex.
+- **Solução:** O Vortex detecta esse conflito automaticamente e pausa seu repasse interno para proteger você. Para a configuração mais limpa e sem eco, desmarque **"Escutar o dispositivo"** no Windows e utilize apenas o **Passthrough de Microfone** dentro do Vortex.
+
+### 4. Áudio do Soundpad sai abafado, picotando ou falhando no Discord
+- **Causa:** Os filtros de voz do Discord (**Krisp**, **Cancelamento de Eco**, **Controle Automático de Ganho**) ou a **Detecção Automática de Sensibilidade** interpretam músicas/memes como ruído de fundo.
+- **Solução:** Desative os filtros de voz no Discord e ajuste a sensibilidade de entrada manualmente.
+
+### 5. Algum jogo ou programa bloqueia o microfone (Modo Exclusivo do Windows)
+- **Causa:** Alguns aplicativos solicitam controle exclusivo do microfone via WASAPI, impedindo o compartilhamento com APOs.
+- **Solução:** Pressione `Win + R`, digite `mmsys.cpl`, vá em **Gravação → [Seu Microfone] → Propriedades → Avançado** e desmarque *"Permitir que aplicativos assumam controle exclusivo deste dispositivo"*.
+
+---
+
+## Arquitetura do Projeto
 
 ```text
 Soundpad/
-├── LICENSE                             # GNU General Public License v3.0
-├── README.md                           # Documentação completa
-├── package.json                        # Dependências e scripts Frontend / Tauri
-├── src/                                # Frontend (React + TypeScript)
-│   ├── app/App.tsx                     # Shell principal, barra superior (Retorno Fone) e navegação
-│   ├── components/
-│   │   ├── audio/                      # SoundCard, RenameSoundModal, SoundInfoModal, OnboardingModal
-│   │   ├── layout/                     # Sidebar, LibraryHeader
-│   │   ├── ui/                         # ConfirmDialog
-│   │   └── waveform/                   # WaveformCanvas (Canvas 2D + playhead 60 FPS)
+├── src/                                  # Frontend React 18 + TypeScript + Tailwind CSS
+│   ├── app/App.tsx                       # Shell principal, retorno no fone, barra superior e roteamento
+│   ├── components/                       # Sidebar, LibraryHeader, Modais (Info, Renomear, Atalhos, etc.)
 │   ├── features/
-│   │   ├── library/LibraryView.tsx     # Soundboard, coleções, favoritos, busca e Drag-and-Drop
-│   │   ├── bridge/AppAudioBridgeView.tsx # App Mic (WASAPI Process Loopback)
-│   │   ├── downloads/MediaDownloaderView.tsx # Importador YouTube & Instagram Reels
-│   │   ├── editor/WaveformEditorView.tsx # Editor não-destrutivo de Waveform
-│   │   ├── tutorial/TutorialView.tsx   # Aba de tutorial passo a passo integrado
-│   │   ├── about/AboutTermsView.tsx    # Aba Sobre, Créditos, Serviços & Termos de Uso
-│   │   └── settings/SettingsView.tsx   # Capture APO, Monitoramento, Idioma e Preferências
-│   ├── hooks/useGlobalShortcuts.ts     # Sincronização com engine Rust + atalhos
-│   ├── i18n/                           # Sistema multilíngue tipado (pt-BR, en-US)
-│   ├── services/soundpadApi.ts         # Chamadas invoke() tipadas do Tauri
-│   └── stores/useSoundpadStore.ts      # Estado global da UI (Zustand)
-└── src-tauri/                          # Backend nativo (Rust + C++ APO + Tauri 2)
-    ├── apo/
-    │   ├── vortex_capture_apo.cpp      # Capture APO COM x64 (C++ + SPMC Ring Buffer)
-    │   ├── vortex_capture_apo.def      # Exports COM (DllGetClassObject / DllCanUnloadNow)
-    │   └── build_apo.ps1               # Script de compilação da DLL via MSVC cl.exe
-    ├── resources/bin/
-    │   ├── vortex_capture_apo.dll      # DLL Capture APO empacotada no instalador
-    │   └── yt-dlp.exe                  # Binário yt-dlp empacotado no instalador
+│   │   ├── library/                      # Grid/Lista de sons, coleção, volume/velocidade WSOLA
+│   │   ├── bridge/                       # App Mic (WASAPI Process Loopback + alerta de eco)
+│   │   ├── downloads/                    # Extrator YouTube / Shorts / Instagram Reels
+│   │   ├── editor/                       # Editor visual de Waveform não-destrutivo
+│   │   ├── tutorial/TutorialView.tsx     # Manual completo (VB-CABLE, Capture APO e Exceções)
+│   │   ├── about/AboutTermsView.tsx      # Aba dedicada de Sobre, Créditos e Termos de Uso
+│   │   └── settings/SettingsView.tsx     # Seletor Dual Mode (VB-CABLE / Capture APO), mixer, idioma, tema
+│   ├── i18n/locales/                     # Traduções pt-BR e en-US
+│   └── services/soundpadApi.ts           # Bridge tipada com comandos Tauri
+└── src-tauri/                            # Backend Rust (Tauri 2) + Capture APO C++
+    ├── apo/                              # Fonte C++ COM (vortex_capture_apo.cpp/.def) + build_apo.ps1
+    ├── resources/bin/                    # vortex_capture_apo.dll compilada (x64)
     └── src/
-        ├── audio/
-        │   ├── apo_bridge.rs           # Cliente Rust da memória compartilhada + probe ao vivo
-        │   ├── apo_installer.rs        # Instalador/Restaurador UAC (COM, APO, FxProperties, Audiosrv)
-        │   ├── app_capture.rs          # WASAPI Process Loopback por aplicativo
-        │   ├── engine.rs / output.rs   # AudioEngine e host stream de baixa latência
-        │   ├── mixer.rs / playback.rs  # Mixer multivoz + crossfade de velocidade
-        │   ├── effects.rs / decoder.rs # WSOLA DSP + Symphonia + LRU Cache
-        ├── commands/mod.rs             # Comandos Tauri assíncronos + badge dinâmico no ícone
-        ├── database/mod.rs             # Persistência SQLite
-        ├── devices/mod.rs              # Enumeração de saídas de monitoramento
-        ├── downloads/mod.rs            # Gerenciador yt-dlp + ffmpeg
-        ├── editor/mod.rs               # Picos, preview e exportação do editor
-        ├── library/mod.rs              # Scanner, SHA-256 fingerprint e file watcher
-        └── settings/mod.rs             # Schema de AppSettings
+        ├── audio/                        # engine.rs, output.rs (VB-CABLE + APO), apo_bridge.rs, apo_installer.rs, app_capture.rs, wsola.rs, editor.rs
+        ├── devices/                      # Enumeração WASAPI, detecção VB-CABLE e detector anti-duplicação
+        ├── media/                        # Integração yt-dlp + FFmpeg
+        ├── storage/                      # Persistência SQLite local
+        └── commands/                     # Comandos IPC expostos ao frontend
 ```
 
 ---
 
-## Instalação e Configuração (Plug & Play)
+## Serviços Locais, Privacidade & Termos de Uso
 
-### Requisitos do Sistema
-- **Windows 10 (build 20348+)** ou **Windows 11** (64-bit).
-- **`ffmpeg`** no `PATH` *(opcional — necessário apenas para baixar/converter áudios pela aba **Baixar URL**; instale com `winget install Gyan.FFmpeg`)*.
-
-### Configuração em 3 passos
-1. Instale e abra o **Vortex Soundpad** (`Vortex Soundpad_1.0.0_x64-setup.exe` ou `vortex-soundpad.exe`).
-2. Vá em **Configurações → Integração Direta com Microfone (Capture APO)**, localize o seu microfone físico e clique em **"Ativar neste Microfone (Admin)"** *(confirme o UAC uma única vez)*.
-3. Clique em **"Testar Conexão APO"** para confirmar que o Windows carregou a DLL no `audiodg.exe`.
-   - *(No Windows 11, se o microfone tiver "Voice Clarity" ativado nas Configurações de Som do Windows, altere **Aprimoramentos de áudio** para **Efeitos Padrão do Dispositivo**.)*
-4. Pronto! Continue usando **o seu microfone físico normal** no Discord, jogos, OBS e Gravador de Voz.
-
-> **Para desfazer:** basta clicar em **"Restaurar Original"** no microfone em Configurações — o backup exato do Registro do Windows é restaurado automaticamente.
+- **100% Local e Offline:** Toda a biblioteca, configurações e mixagem de áudio rodam exclusivamente no seu computador (`%LOCALAPPDATA%\VortexSoundpad`).
+- **Zero Telemetria:** O Vortex Soundpad não coleta métricas, não rastreia uso e não envia áudio ou dados pessoais para servidores externos.
+- **Componentes Externos Opcionais:** `VB-CABLE` (opcional, para modo cabo virtual) e `yt-dlp` + `FFmpeg` (acionados apenas quando você baixa uma URL na aba Mídia).
+- **Permissões de Administrador:** Solicitadas somente quando você escolhe instalar ou restaurar o Capture APO no Registro do Windows — 100% reversível clicando em **Restaurar Original**.
+- **Responsabilidade do Usuário:** O usuário é inteiramente responsável pelos áudios reproduzidos em chamadas/jogos e por respeitar direitos autorais ao usar o importador de mídia.
 
 ---
 
-## Dica para Discord (Áudio Limpo sem Abafar)
-
-O Discord aplica filtros de IA feitos para remover tudo o que não parece voz humana. Para músicas, memes e áudio de aplicativos saírem cristalinos no Discord (**Configurações → Voz e Vídeo**):
-
-- **Supressão de Ruído:** mude de `Krisp` para **`Nenhum`** *(principal!)*.
-- **Cancelamento de Eco:** **`Desativado`** *(evita que o Discord corte o áudio ao detectar o som do seu fone)*.
-- **Controle Automático de Ganho:** **`Desativado`**.
-- **Sensibilidade de Entrada:** modo **`Manual`** (arraste a barra um pouco para a esquerda, ex.: `-60 dB` a `-75 dB`).
-
----
-
-## Atalhos de Teclado
-
-### Soundboard
-| Atalho | Ação |
-| :--- | :--- |
-| `Alt + Shift + S` *(configurável)* | Parar todos os áudios em reprodução (*Stop All*) |
-| Atalho individual do som | Reproduzir o som correspondente |
-
-### Editor de Waveform
-| Atalho | Ação |
-| :--- | :--- |
-| `Espaço` | Reproduzir / Pausar prévia a partir da agulha |
-| `S` | Dividir (*Split*) o clipe na posição atual da agulha |
-| `Delete` / `Backspace` | Excluir o clipe selecionado |
-| `Shift + Delete` / `Shift + Backspace` | *Ripple Delete* (excluir e fechar o espaço) |
-| `Ctrl + Z` | Desfazer (*Undo*) |
-| `Ctrl + Y` ou `Ctrl + Shift + Z` | Refazer (*Redo*) |
-
----
-
-## Internacionalização (i18n) e Como Adicionar Idiomas
-
-O aplicativo suporta **Português (BR)** (`pt-BR`) e **English (US)** (`en-US`), configurável em **Configurações → Idioma da Interface**.
-
-Para adicionar um novo idioma (ex.: `es-ES`):
-1. Crie `src/i18n/locales/es-ES.ts` tipado com `TranslationDictionary`.
-2. Adicione `"es-ES"` em `LocaleCode` ([src/i18n/types.ts](./src/i18n/types.ts)).
-3. Registre em `SUPPORTED_LOCALES` e `TRANSLATIONS` ([src/i18n/index.ts](./src/i18n/index.ts)).
-
----
-
-## Desenvolvimento e Build
+## Como Compilar do Código-Fonte (Windows 10/11)
 
 ### Pré-requisitos
-- **Node.js** 18+ e **npm**
-- **Rust** (`rustup`, `cargo`, `rustc`)
-- **Visual Studio C++ Build Tools** (Desktop C++ + Windows 10/11 SDK — necessário tanto para Rust quanto para compilar `vortex_capture_apo.dll`)
+- **Node.js 18+** e **npm**
+- **Rust (stable)** + Cargo (`rustup`)
+- **Visual Studio Build Tools / Visual Studio C++ (x64)** *(apenas se quiser recompilar `vortex_capture_apo.dll`)*
 
 ### Comandos
-
-```bash
+```powershell
 # 1. Instalar dependências do frontend
 npm install
 
-# 2. (Opcional) Recompilar a DLL nativa do Capture APO (x64)
-powershell -ExecutionPolicy Bypass -File src-tauri/apo/build_apo.ps1
+# 2. (Opcional) Recompilar a DLL nativa do Capture APO (C++ x64)
+powershell -ExecutionPolicy Bypass -File .\src-tauri\apo\build_apo.ps1
 
-# 3. Rodar o aplicativo desktop completo em modo desenvolvimento
+# 3. Rodar em modo desenvolvimento
 npm run tauri dev
 
-# 4. Rodar testes unitários do motor Rust e ABI do Capture APO
-cargo test --manifest-path src-tauri/Cargo.toml
-
-# 5. Gerar executável e instaladores Windows (.exe NSIS e .msi)
+# 4. Gerar executável e instaladores de produção (.exe / .msi / NSIS setup)
 npm run tauri build
 ```
 
----
-
-## Armazenamento Local e Dados
-
-- **Banco SQLite (biblioteca, coleções e configurações):** `%LOCALAPPDATA%\VortexSoundpad\soundpad.db`
-- **DLL Capture APO instalada pelo Windows:** `C:\ProgramData\VortexSoundpad\vortex_capture_apo.dll`
+Os artefatos gerados ficam em:
+- `src-tauri/target/release/vortex-soundpad.exe`
+- `src-tauri/target/release/bundle/nsis/Vortex Soundpad_1.0.0_x64-setup.exe`
+- `src-tauri/target/release/bundle/msi/Vortex Soundpad_1.0.0_x64_en-US.msi`
 
 ---
 
-## Serviços & Termos de Uso
+## Créditos & Licença
 
-- **100% Local e Privado:** o Vortex Soundpad não coleta telemetria, não rastreia uso e não envia áudio ou dados pessoais para servidores externos.
-- **Componentes locais:**
-  - `vortex_capture_apo.dll` (Capture APO nativo em `audiodg.exe`, 100% offline).
-  - `WASAPI Process Loopback` (captura de áudio de aplicativos locais sob demanda na aba **App Mic**).
-  - `SQLite` local (`%LOCALAPPDATA%\VortexSoundpad\soundpad.db`).
-  - `yt-dlp` + `ffmpeg` (acionados apenas quando você solicita download de uma URL pública na aba **Mídia**).
-- **Permissões de Administrador:** usadas exclusivamente para instalar ou restaurar o Capture APO no Registro do Windows, totalmente reversível via **"Restaurar Original"**.
-- **Responsabilidade:** o software é distribuído *"como está"* (*AS-IS*) sob a **GNU GPL v3.0**; o usuário é responsável pelo conteúdo reproduzido e pelo respeito a direitos autorais ao importar mídia por URL.
-
----
-
-## Autor e Créditos
-
-Criado e mantido por **Lucas Maia**:
-
-- **Autor:** Lucas Maia
+- **Autor / Criador:** Lucas Maia
 - **Discord:** `yLexter`
-- **GitHub:** [github.com/lucasfrmaia/soundpad](https://github.com/lucasfrmaia/soundpad)
-- **Versão atual:** `v1.0.0`
-
----
-
-## Como Contribuir
-
-1. Faça um **Fork** do projeto.
-2. Crie uma branch: `git checkout -b feat/minha-funcionalidade`
-3. Faça commit das alterações: `git commit -m "feat: adiciona minha funcionalidade"`
-4. Envie para o seu fork (`git push origin feat/minha-funcionalidade`) e abra um **Pull Request**.
-
----
-
-## Licença (GNU GPL v3.0)
-
-Este projeto é software livre licenciado sob a **GNU General Public License v3.0 (GPL-3.0-or-later)**.
-Consulte o texto integral no arquivo [LICENSE](./LICENSE).
+- **Repositório:** [github.com/lucasfrmaia/soundpad](https://github.com/lucasfrmaia/soundpad)
+- **Licença:** Distribuído sob a licença **GNU General Public License v3.0 (GPL-3.0-or-later)** — veja o arquivo [LICENSE](LICENSE).

@@ -676,7 +676,7 @@ mod win_impl {
             .cast()
             .map_err(|e| format!("Falha ao converter para IAudioClient: {e}"))?;
 
-        // Request stereo 32-bit IEEE Float at the exact target sample rate (matching Capture APO host)
+        // Request stereo 32-bit IEEE Float at the exact target sample rate (matching VB-CABLE)
         let capture_sr = target_sr.max(44100);
         let format_ex = WAVEFORMATEX {
             wFormatTag: WAVE_FORMAT_IEEE_FLOAT_TAG,

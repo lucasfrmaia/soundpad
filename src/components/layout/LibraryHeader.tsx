@@ -21,7 +21,7 @@ interface LibraryHeaderProps {
   totalCount: number;
   collections?: CollectionRecord[];
   outputDeviceName: string;
-  isApoActive: boolean;
+  isVbCableActive: boolean;
   onAddSoundFiles: () => void;
   onCreateCollection?: (name: string) => Promise<void>;
   onOpenFolderSettings: () => void;
@@ -42,7 +42,7 @@ export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
   title,
   totalCount,
   outputDeviceName,
-  isApoActive,
+  isVbCableActive,
   onAddSoundFiles,
   onOpenFolderSettings,
 }) => {
@@ -304,7 +304,7 @@ export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
         >
           <span
             className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-              isApoActive
+              isVbCableActive
                 ? "bg-app-accent shadow-lime-sm"
                 : "bg-app-amber"
             }`}
