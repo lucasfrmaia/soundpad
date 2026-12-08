@@ -5,6 +5,7 @@ import {
   Clapperboard,
   Scissors,
   BookOpen,
+  Info,
   Settings,
   Headphones,
   Library,
@@ -182,30 +183,56 @@ export const Sidebar: React.FC<SidebarProps> = ({
           })}
         </div>
 
-        {/* Bottom Settings Button */}
-        <button
-          type="button"
-          onClick={() => setActiveTab("settings")}
-          title={t("nav.settings")}
-          aria-current={activeTab === "settings" ? "page" : undefined}
-          className={`w-[50px] py-2 rounded-xl flex flex-col items-center justify-center gap-1 border transition-all ${
-            activeTab === "settings"
-              ? "bg-app-accent/12 border-app-accent/40 text-app-accent shadow-[0_0_16px_rgba(163,230,53,0.12)]"
-              : "bg-transparent border-transparent text-app-subtle hover:text-app-text hover:bg-app-hover/60"
-          }`}
-        >
-          <Settings
-            className="w-[18px] h-[18px]"
-            strokeWidth={activeTab === "settings" ? 2.2 : 1.8}
-          />
-          <span
-            className={`text-[10px] leading-none font-medium tracking-tight ${
-              activeTab === "settings" ? "text-app-accent font-semibold" : ""
+        {/* Bottom Rail Actions: About / Terms & Settings */}
+        <div className="flex flex-col items-center gap-2 w-full">
+          <button
+            type="button"
+            onClick={() => setActiveTab("about")}
+            title={t("nav.about")}
+            aria-current={activeTab === "about" ? "page" : undefined}
+            className={`w-[50px] py-2 rounded-xl flex flex-col items-center justify-center gap-1 border transition-all ${
+              activeTab === "about"
+                ? "bg-app-accent/12 border-app-accent/40 text-app-accent shadow-[0_0_16px_rgba(163,230,53,0.12)]"
+                : "bg-transparent border-transparent text-app-subtle hover:text-app-text hover:bg-app-hover/60"
             }`}
           >
-            {t("nav.settings")}
-          </span>
-        </button>
+            <Info
+              className="w-[18px] h-[18px]"
+              strokeWidth={activeTab === "about" ? 2.2 : 1.8}
+            />
+            <span
+              className={`text-[10px] leading-none font-medium tracking-tight ${
+                activeTab === "about" ? "text-app-accent font-semibold" : ""
+              }`}
+            >
+              {t("nav.about")}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("settings")}
+            title={t("nav.settings")}
+            aria-current={activeTab === "settings" ? "page" : undefined}
+            className={`w-[50px] py-2 rounded-xl flex flex-col items-center justify-center gap-1 border transition-all ${
+              activeTab === "settings"
+                ? "bg-app-accent/12 border-app-accent/40 text-app-accent shadow-[0_0_16px_rgba(163,230,53,0.12)]"
+                : "bg-transparent border-transparent text-app-subtle hover:text-app-text hover:bg-app-hover/60"
+            }`}
+          >
+            <Settings
+              className="w-[18px] h-[18px]"
+              strokeWidth={activeTab === "settings" ? 2.2 : 1.8}
+            />
+            <span
+              className={`text-[10px] leading-none font-medium tracking-tight ${
+                activeTab === "settings" ? "text-app-accent font-semibold" : ""
+              }`}
+            >
+              {t("nav.settings")}
+            </span>
+          </button>
+        </div>
       </nav>
 
       {/* Column 2: Library & Collections Panel (Visible on Soundboard views) */}

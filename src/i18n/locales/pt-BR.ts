@@ -20,6 +20,7 @@ export const ptBR = {
   "nav.media": "Mídia",
   "nav.audio": "Áudio",
   "nav.tutorial": "Guia",
+  "nav.about": "Sobre",
   "nav.settings": "Ajustes",
   "nav.liveTooltip": "AO VIVO no Microfone: {app}",
 
@@ -421,6 +422,7 @@ export const ptBR = {
   "terms.clause3": "Responsabilidade de Conteúdo: o usuário é inteiramente responsável pelos áudios reproduzidos em chamadas/jogos e por respeitar direitos autorais e termos de serviço ao usar o importador de URLs.",
   "terms.clause4": "Permissões do Sistema: privilégios de Administrador são solicitados apenas para instalar ou restaurar o Capture APO no Registro do Windows, podendo ser revertidos integralmente em \"Restaurar Original\".",
 
+  "about.pageTitle": "SOBRE & TERMOS DE USO",
   "about.sectionTitle": "Sobre o Programa & Créditos",
   "about.appName": "Vortex Soundpad — Desktop Audio Studio",
   "about.tagline": "Soundpad open-source Plug & Play para Windows 10/11 com Capture APO nativo, WSOLA DSP, App Mic e Editor de Waveform.",

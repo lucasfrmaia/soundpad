@@ -80,7 +80,7 @@ Além do motor de áudio em **Rust** de baixa latência, o app inclui captura na
 ### 7. Internacionalização (i18n), Tutorial Integrado & Termos de Uso
 - Tradução completa em **Português (BR)** e **English (US)** com troca instantânea nas Configurações e persistência em SQLite.
 - **Aba Guia / Tutorial interativo** dentro do próprio aplicativo com passo a passo para ativar o Capture APO, ajustar o Discord, usar o Soundboard, App Mic e Editor de Waveform.
-- **Seção de Serviços, Termos de Uso e Sobre (`About`)** nas Configurações com versão do programa, transparência dos componentes locais e créditos do criador.
+- **Aba Sobre & Termos de Uso** dedicada na barra lateral esquerda com versão do programa, transparência dos componentes locais, licença GPL v3.0 e créditos do criador.
 
 ---
 
@@ -150,7 +150,8 @@ Soundpad/
 │   │   ├── downloads/MediaDownloaderView.tsx # Importador YouTube & Instagram Reels
 │   │   ├── editor/WaveformEditorView.tsx # Editor não-destrutivo de Waveform
 │   │   ├── tutorial/TutorialView.tsx   # Aba de tutorial passo a passo integrado
-│   │   └── settings/SettingsView.tsx   # Capture APO, Monitoramento, Idioma, Termos e Sobre
+│   │   ├── about/AboutTermsView.tsx    # Aba Sobre, Créditos, Serviços & Termos de Uso
+│   │   └── settings/SettingsView.tsx   # Capture APO, Monitoramento, Idioma e Preferências
 │   ├── hooks/useGlobalShortcuts.ts     # Sincronização com engine Rust + atalhos
 │   ├── i18n/                           # Sistema multilíngue tipado (pt-BR, en-US)
 │   ├── services/soundpadApi.ts         # Chamadas invoke() tipadas do Tauri

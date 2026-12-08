@@ -22,6 +22,7 @@ export const enUS: TranslationDictionary = {
   "nav.media": "Media",
   "nav.audio": "Audio",
   "nav.tutorial": "Guide",
+  "nav.about": "About",
   "nav.settings": "Settings",
   "nav.liveTooltip": "LIVE on Microphone: {app}",
 
@@ -423,6 +424,7 @@ export const enUS: TranslationDictionary = {
   "terms.clause3": "User Responsibility: you are solely responsible for the audio played in calls/games and for complying with copyright and platform terms when using the URL downloader.",
   "terms.clause4": "System Permissions: Administrator privileges are requested solely to register or restore the Capture APO in the Windows Registry and can be fully reverted via \"Restore Original\".",
 
+  "about.pageTitle": "ABOUT & TERMS OF USE",
   "about.sectionTitle": "About & Credits",
   "about.appName": "Vortex Soundpad — Desktop Audio Studio",
   "about.tagline": "Open-source Plug & Play soundpad for Windows 10/11 with native Capture APO, WSOLA DSP, App Mic, and Waveform Editor.",

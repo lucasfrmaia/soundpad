@@ -21,6 +21,7 @@ export type NavigationTab =
   | "downloader"
   | "editor"
   | "tutorial"
+  | "about"
   | "settings";
 
 export interface RunningAppInfo {
