@@ -77,7 +77,34 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
       .catch(() => {});
   }, []);
 
+  const onSoundImportedRef = React.useRef(onSoundImported);
+  onSoundImportedRef.current = onSoundImported;
+  const tRef = React.useRef(t);
+  tRef.current = t;
+
+  // Load existing session history once on mount (zero idle polling when no downloads run)
   useEffect(() => {
+    let mounted = true;
+    apiListDownloadTasks()
+      .then((list) => {
+        if (mounted) setTasks(list);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const hasActiveDownload = tasks.some(
+    (item) =>
+      item.status === "fetching" ||
+      item.status === "downloading" ||
+      item.status === "converting"
+  );
+
+  // Only poll while a download is actively queued/downloading/converting
+  useEffect(() => {
+    if (!hasActiveDownload) return;
     let mounted = true;
     const poll = async () => {
       try {
@@ -87,11 +114,13 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
           for (const item of list) {
             const old = prev.find((p) => p.task_id === item.task_id);
             if (old && old.status !== "completed" && item.status === "completed") {
-              onSoundImported(item.imported_sound || undefined);
+              onSoundImportedRef.current(item.imported_sound || undefined);
               pushNotification({
                 type: "success",
-                title: t("downloader.completedTitle"),
-                message: t("downloader.completedMsg", { title: item.title }),
+                title: tRef.current("downloader.completedTitle"),
+                message: tRef.current("downloader.completedMsg", {
+                  title: item.title,
+                }),
               });
             }
           }
@@ -102,13 +131,12 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
       }
     };
 
-    const timer = window.setInterval(poll, 300);
-    poll();
+    const timer = window.setInterval(poll, 500);
     return () => {
       mounted = false;
       window.clearInterval(timer);
     };
-  }, [onSoundImported, pushNotification]);
+  }, [hasActiveDownload, pushNotification]);
 
   const handleUrlChange = (val: string) => {
     setUrlInput(val);

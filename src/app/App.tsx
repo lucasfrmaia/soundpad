@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
@@ -61,6 +61,9 @@ export const App: React.FC = () => {
     appCaptureStatus,
     setAppCaptureStatus,
     collapseOtherCards,
+    upsertActiveVoice,
+    removeActiveVoice,
+    clearActiveVoices,
     setLanguage,
     notifications,
     dismissNotification,
@@ -213,9 +216,11 @@ export const App: React.FC = () => {
       const existingVoice = activeVoices[sound.id];
       if (existingVoice) {
         await apiStopSound(sound.id);
+        removeActiveVoice(sound.id);
       } else {
         collapseOtherCards(sound.id);
-        await apiPlaySound(sound.id);
+        const status = await apiPlaySound(sound.id);
+        upsertActiveVoice(status);
       }
     } catch (err) {
       pushNotification({
@@ -228,11 +233,17 @@ export const App: React.FC = () => {
 
   const handleStopSound = async (soundId: string) => {
     await apiStopSound(soundId);
+    removeActiveVoice(soundId);
   };
 
   const handleStopAll = async () => {
     await apiStopAllSounds();
+    clearActiveVoices();
   };
+
+  const handleInvalidateSounds = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ["sounds"] });
+  }, [queryClient]);
 
   const handleToggleFavorite = async (sound: SoundRecord) => {
     await apiToggleFavorite(sound.id, !sound.is_favorite);
@@ -586,9 +597,7 @@ export const App: React.FC = () => {
           ) : activeTab === "downloader" ? (
             <MediaDownloaderView
               libraryPath={effectiveSettings.library_path}
-              onSoundImported={() => {
-                queryClient.invalidateQueries({ queryKey: ["sounds"] });
-              }}
+              onSoundImported={handleInvalidateSounds}
               onPlaySound={handlePlayToggle}
             />
           ) : activeTab === "editor" ? (

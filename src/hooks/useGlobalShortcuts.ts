@@ -16,19 +16,65 @@ export function useEngineSyncAndShortcuts(
 ) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
+  const hasActiveVoices = useSoundpadStore(
+    (s) => Object.keys(s.activeVoices).length > 0
+  );
   const setEngineSnapshot = useSoundpadStore((s) => s.setEngineSnapshot);
+  const upsertActiveVoice = useSoundpadStore((s) => s.upsertActiveVoice);
+  const clearActiveVoices = useSoundpadStore((s) => s.clearActiveVoices);
   const pushNotification = useSoundpadStore((s) => s.pushNotification);
 
-  // Real-time playback state & post-playback volume/speed reset synchronization
+  // One-shot sync on startup and whenever audio routing settings change (zero idle polling!)
   useEffect(() => {
     let active = true;
+    const syncOnce = () => {
+      apiGetPlaybackSnapshot()
+        .then((snap) => {
+          if (!active) return;
+          setEngineSnapshot(snap.active_voices, snap.active_output_device);
+        })
+        .catch(() => {});
+    };
+    syncOnce();
+    const settleTimer = window.setTimeout(syncOnce, 450);
+    return () => {
+      active = false;
+      window.clearTimeout(settleTimer);
+    };
+  }, [
+    setEngineSnapshot,
+    settings?.routing_mode,
+    settings?.output_device_name,
+    settings?.monitor_device_name,
+    settings?.apo_mic_endpoint_guid,
+  ]);
+
+  // Demand-driven playback progress sync: ONLY runs while at least one sound is actively playing.
+  // When idle (0 active voices), ZERO timers run and ZERO IPC calls are sent (0% background CPU).
+  useEffect(() => {
+    if (!hasActiveVoices) return;
+
+    let active = true;
     let inFlight = false;
+    let timerId: number | null = null;
     const shouldInvalidateOnFinish =
       settings !== undefined &&
-      (!settings.persist_individual_volume || !settings.persist_individual_speed);
+      (!settings.persist_individual_volume ||
+        !settings.persist_individual_speed);
+
+    const scheduleNext = () => {
+      if (!active) return;
+      // Throttle heavily while minimized / behind fullscreen games like League of Legends
+      const delay = document.hidden ? 600 : 120;
+      timerId = window.setTimeout(tick, delay);
+    };
 
     const tick = async () => {
-      if (inFlight) return;
+      if (!active) return;
+      if (inFlight) {
+        scheduleNext();
+        return;
+      }
       inFlight = true;
       try {
         const snap = await apiGetPlaybackSnapshot();
@@ -37,21 +83,26 @@ export function useEngineSyncAndShortcuts(
         if (snap.finished_sound_ids.length > 0 && shouldInvalidateOnFinish) {
           queryClient.invalidateQueries({ queryKey: ["sounds"] });
         }
+        if (snap.active_voices.length > 0) {
+          scheduleNext();
+        }
       } catch {
-        // ignore transient polling error
+        scheduleNext();
       } finally {
         inFlight = false;
       }
     };
 
-    const interval = window.setInterval(tick, 100);
-    tick();
+    scheduleNext();
 
     return () => {
       active = false;
-      window.clearInterval(interval);
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+      }
     };
   }, [
+    hasActiveVoices,
     queryClient,
     setEngineSnapshot,
     settings?.persist_individual_volume,
@@ -79,7 +130,7 @@ export function useEngineSyncAndShortcuts(
     };
   }, [queryClient]);
 
-  // Register global shortcut & in-window hotkey listener
+  // In-window hotkey listener
   useEffect(() => {
     const stopAllCombo = settings?.stop_all_hotkey || "Alt+Shift+S";
 
@@ -114,6 +165,7 @@ export function useEngineSyncAndShortcuts(
       if (matchesCombo(e, stopAllCombo)) {
         e.preventDefault();
         await apiStopAllSounds();
+        clearActiveVoices();
         queryClient.invalidateQueries({ queryKey: ["sounds"] });
         pushNotification({
           type: "info",
@@ -126,7 +178,8 @@ export function useEngineSyncAndShortcuts(
       for (const s of sounds) {
         if (s.hotkey && matchesCombo(e, s.hotkey)) {
           e.preventDefault();
-          await apiPlaySound(s.id);
+          const status = await apiPlaySound(s.id);
+          upsertActiveVoice(status);
           queryClient.invalidateQueries({ queryKey: ["sounds"] });
           break;
         }
@@ -135,5 +188,13 @@ export function useEngineSyncAndShortcuts(
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [settings?.stop_all_hotkey, sounds, queryClient, pushNotification]);
+  }, [
+    settings?.stop_all_hotkey,
+    sounds,
+    queryClient,
+    pushNotification,
+    upsertActiveVoice,
+    clearActiveVoices,
+    t,
+  ]);
 }

@@ -43,6 +43,9 @@ interface SoundpadUIState {
     voices: PlaybackVoiceStatus[],
     outputDevice: string
   ) => void;
+  upsertActiveVoice: (voice: PlaybackVoiceStatus) => void;
+  removeActiveVoice: (soundId: string) => void;
+  clearActiveVoices: () => void;
   setAppCaptureStatus: (status: AppCaptureStatus) => void;
   setLanguage: (lang: string) => void;
   pushNotification: (
@@ -110,13 +113,67 @@ export const useSoundpadStore = create<SoundpadUIState>((set) => ({
       return { expandedCardIds: {} };
     }),
 
-  setEngineSnapshot: (voices, outputDevice) => {
-    const map: Record<string, PlaybackVoiceStatus> = {};
-    for (const v of voices) {
-      map[v.sound_id] = v;
-    }
-    set({ activeVoices: map, activeOutputDevice: outputDevice });
-  },
+  setEngineSnapshot: (voices, outputDevice) =>
+    set((state) => {
+      const prevKeys = Object.keys(state.activeVoices);
+      if (
+        voices.length === 0 &&
+        prevKeys.length === 0 &&
+        state.activeOutputDevice === outputDevice
+      ) {
+        return state;
+      }
+
+      const map: Record<string, PlaybackVoiceStatus> = {};
+      let voicesChanged = voices.length !== prevKeys.length;
+      for (const v of voices) {
+        map[v.sound_id] = v;
+        if (!voicesChanged) {
+          const prev = state.activeVoices[v.sound_id];
+          if (
+            !prev ||
+            prev.voice_id !== v.voice_id ||
+            prev.is_paused !== v.is_paused ||
+            prev.progress_ms !== v.progress_ms ||
+            prev.duration_ms !== v.duration_ms
+          ) {
+            voicesChanged = true;
+          }
+        }
+      }
+
+      if (!voicesChanged && state.activeOutputDevice === outputDevice) {
+        return state;
+      }
+
+      return {
+        activeVoices: voicesChanged ? map : state.activeVoices,
+        activeOutputDevice: outputDevice,
+      };
+    }),
+
+  upsertActiveVoice: (voice) =>
+    set((state) => ({
+      activeVoices: {
+        ...state.activeVoices,
+        [voice.sound_id]: voice,
+      },
+    })),
+
+  removeActiveVoice: (soundId) =>
+    set((state) => {
+      if (!(soundId in state.activeVoices)) return state;
+      const next = { ...state.activeVoices };
+      delete next[soundId];
+      return { activeVoices: next };
+    }),
+
+  clearActiveVoices: () =>
+    set((state) =>
+      Object.keys(state.activeVoices).length === 0
+        ? state
+        : { activeVoices: {} }
+    ),
 
   setAppCaptureStatus: (appCaptureStatus) => set({ appCaptureStatus }),
 

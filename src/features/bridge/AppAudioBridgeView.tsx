@@ -132,8 +132,9 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
 
   useEffect(() => {
     loadRunningApps();
-    // Auto-refresh running app list every 5s while on this tab
+    // Auto-refresh running app list every 5s only while window is visible
     const listTimer = window.setInterval(() => {
+      if (document.hidden) return;
       apiListRunningAudioApps()
         .then(setApps)
         .catch(() => {});
@@ -141,11 +142,12 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
     return () => window.clearInterval(listTimer);
   }, [loadRunningApps]);
 
-  // Poll live VU meter & status while capturing
+  // Poll live VU meter & status while capturing (skipped when window is hidden/minimized)
   useEffect(() => {
     if (!appCaptureStatus.active) return;
     let cancelled = false;
     const timer = window.setInterval(async () => {
+      if (document.hidden) return;
       try {
         const next = await apiGetAppAudioCaptureStatus();
         if (!cancelled) {
@@ -154,7 +156,7 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
       } catch {
         // ignore
       }
-    }, 100);
+    }, 200);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
