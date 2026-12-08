@@ -87,6 +87,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const toggleCardControls = useSoundpadStore((s) => s.toggleCardControls);
   const openInEditor = useSoundpadStore((s) => s.openInEditor);
   const setActiveTab = useSoundpadStore((s) => s.setActiveTab);
+  const openSettingsTab = useSoundpadStore((s) => s.openSettingsTab);
   const setSearchQuery = useSoundpadStore((s) => s.setSearchQuery);
 
   const [soundPendingDelete, setSoundPendingDelete] =
@@ -170,8 +171,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   );
 
   const handleOpenSettings = useCallback(
-    () => setActiveTab("settings"),
-    [setActiveTab]
+    () => openSettingsTab("general"),
+    [openSettingsTab]
   );
 
   const headerTitle = useMemo(() => {

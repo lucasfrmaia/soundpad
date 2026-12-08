@@ -84,7 +84,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onLibraryFolderChanged,
 }) => {
   const { t, locale, supportedLocales } = useI18n();
-  const [activeSubTab, setActiveSubTab] = useState<SettingsTab>("audio");
+  const activeSubTab = useSoundpadStore((s) => s.settingsSubTab);
+  const setActiveSubTab = useSoundpadStore((s) => s.setSettingsSubTab);
   const [devices, setDevices] = useState<AudioDeviceInfo[]>([]);
   const [inputDevices, setInputDevices] = useState<AudioDeviceInfo[]>([]);
   const [vbStatus, setVbStatus] = useState<VbCableStatus | null>(null);

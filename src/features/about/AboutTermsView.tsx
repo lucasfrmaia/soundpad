@@ -8,7 +8,6 @@ import {
   Code2,
   Copy,
   Check,
-  ShieldCheck,
   ArrowRight,
 } from "lucide-react";
 import { useI18n } from "@/i18n";
@@ -90,9 +89,11 @@ export const AboutTermsView: React.FC = () => {
           <section className="p-5 rounded-2xl bg-app-card/55 border border-app-border space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-app-border">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-app-accent/14 border border-app-accent/35 text-app-accent flex items-center justify-center shrink-0">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
+                <img
+                  src="/vortex-icon.png"
+                  alt="Vortex Soundpad"
+                  className="w-11 h-11 rounded-xl shrink-0 shadow-[0_0_20px_rgba(163,230,53,0.18)]"
+                />
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <h2 className="text-sm font-extrabold text-app-text">

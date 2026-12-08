@@ -38,37 +38,42 @@ export const StartupSplash: React.FC<StartupSplashProps> = ({ ready }) => {
           "radial-gradient(circle at 50% 42%, rgba(163, 230, 53, 0.09), transparent 56%)",
       }}
     >
-      {/* Glowing Studio Emblem with Animated Equalizer Bars */}
+      {/* Glowing Studio Icon with Animated Equalizer Bars */}
       <div className="relative flex items-center justify-center">
         <span className="splash-ring absolute -inset-3 rounded-[28px] border border-app-accent/25" />
         <span className="splash-ring-delayed absolute -inset-6 rounded-[34px] border border-app-accent/12" />
 
-        <div className="relative w-[76px] h-[76px] rounded-[22px] bg-app-accent/12 border border-app-accent/40 shadow-[0_0_40px_rgba(163,230,53,0.18)] flex items-center justify-center gap-1.5">
-          <span
-            className="splash-eq-bar w-1 rounded-full bg-app-accent"
-            style={{ height: "18px", animationDelay: "0ms" }}
-          />
-          <span
-            className="splash-eq-bar w-1 rounded-full bg-app-accent"
-            style={{ height: "30px", animationDelay: "130ms" }}
-          />
-          <span
-            className="splash-eq-bar w-1 rounded-full bg-app-accent-bright"
-            style={{ height: "38px", animationDelay: "260ms" }}
-          />
-          <span
-            className="splash-eq-bar w-1 rounded-full bg-app-accent"
-            style={{ height: "26px", animationDelay: "390ms" }}
-          />
-          <span
-            className="splash-eq-bar w-1 rounded-full bg-app-accent"
-            style={{ height: "16px", animationDelay: "520ms" }}
+        <div className="relative w-[84px] h-[84px] rounded-[22px] shadow-[0_0_44px_rgba(163,230,53,0.22)] overflow-hidden">
+          <img
+            src="/vortex-icon.png"
+            alt="Vortex Soundpad"
+            className="w-full h-full object-contain block"
           />
         </div>
       </div>
 
+      {/* Subtle Live Equalizer Accent */}
+      <div className="mt-5 flex items-center justify-center gap-1 h-4">
+        <span
+          className="splash-eq-bar w-1 rounded-full bg-app-accent"
+          style={{ height: "10px", animationDelay: "0ms" }}
+        />
+        <span
+          className="splash-eq-bar w-1 rounded-full bg-app-accent"
+          style={{ height: "16px", animationDelay: "130ms" }}
+        />
+        <span
+          className="splash-eq-bar w-1 rounded-full bg-app-accent-bright"
+          style={{ height: "14px", animationDelay: "260ms" }}
+        />
+        <span
+          className="splash-eq-bar w-1 rounded-full bg-app-accent"
+          style={{ height: "10px", animationDelay: "390ms" }}
+        />
+      </div>
+
       {/* Brand Title & Status */}
-      <div className="mt-7 text-center space-y-1.5">
+      <div className="mt-4 text-center space-y-1.5">
         <div className="text-[15px] font-black tracking-[0.22em] text-app-text uppercase">
           VORTEX SOUNDPAD
         </div>

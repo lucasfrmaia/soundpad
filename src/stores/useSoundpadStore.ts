@@ -16,6 +16,7 @@ export interface ToastNotification {
 
 interface SoundpadUIState {
   activeTab: NavigationTab;
+  settingsSubTab: "audio" | "playback" | "general";
   selectedCollectionId: string | null;
   isSidebarCompact: boolean;
   searchQuery: string;
@@ -31,6 +32,8 @@ interface SoundpadUIState {
   notifications: ToastNotification[];
 
   setActiveTab: (tab: NavigationTab, collectionId?: string | null) => void;
+  setSettingsSubTab: (subTab: "audio" | "playback" | "general") => void;
+  openSettingsTab: (subTab: "audio" | "playback" | "general") => void;
   toggleSidebarCompact: () => void;
   setSearchQuery: (query: string) => void;
   setSortMode: (mode: SortMode) => void;
@@ -56,6 +59,7 @@ interface SoundpadUIState {
 
 export const useSoundpadStore = create<SoundpadUIState>((set) => ({
   activeTab: "all_sounds",
+  settingsSubTab: "audio",
   selectedCollectionId: null,
   isSidebarCompact: false,
   searchQuery: "",
@@ -79,6 +83,11 @@ export const useSoundpadStore = create<SoundpadUIState>((set) => ({
 
   setActiveTab: (tab, collectionId = null) =>
     set({ activeTab: tab, selectedCollectionId: collectionId }),
+
+  setSettingsSubTab: (settingsSubTab) => set({ settingsSubTab }),
+
+  openSettingsTab: (settingsSubTab) =>
+    set({ activeTab: "settings", settingsSubTab, selectedCollectionId: null }),
 
   toggleSidebarCompact: () =>
     set((state) => ({ isSidebarCompact: !state.isSidebarCompact })),
