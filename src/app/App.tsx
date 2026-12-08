@@ -54,21 +54,21 @@ export const App: React.FC = () => {
   const monitorVolTimerRef = useRef<number | null>(null);
 
   const { t } = useI18n();
-  const {
-    activeTab,
-    activeVoices,
-    activeOutputDevice,
-    appCaptureStatus,
-    setAppCaptureStatus,
-    collapseOtherCards,
-    upsertActiveVoice,
-    removeActiveVoice,
-    clearActiveVoices,
-    setLanguage,
-    notifications,
-    dismissNotification,
-    pushNotification,
-  } = useSoundpadStore();
+  const activeTab = useSoundpadStore((s) => s.activeTab);
+  const activeVoiceCount = useSoundpadStore(
+    (s) => Object.keys(s.activeVoices).length
+  );
+  const activeOutputDevice = useSoundpadStore((s) => s.activeOutputDevice);
+  const appCaptureStatus = useSoundpadStore((s) => s.appCaptureStatus);
+  const setAppCaptureStatus = useSoundpadStore((s) => s.setAppCaptureStatus);
+  const collapseOtherCards = useSoundpadStore((s) => s.collapseOtherCards);
+  const upsertActiveVoice = useSoundpadStore((s) => s.upsertActiveVoice);
+  const removeActiveVoice = useSoundpadStore((s) => s.removeActiveVoice);
+  const clearActiveVoices = useSoundpadStore((s) => s.clearActiveVoices);
+  const setLanguage = useSoundpadStore((s) => s.setLanguage);
+  const notifications = useSoundpadStore((s) => s.notifications);
+  const dismissNotification = useSoundpadStore((s) => s.dismissNotification);
+  const pushNotification = useSoundpadStore((s) => s.pushNotification);
 
   const { data: settings } = useQuery({
     queryKey: ["settings"],
@@ -211,65 +211,73 @@ export const App: React.FC = () => {
     }
   };
 
-  const handlePlayToggle = async (sound: SoundRecord) => {
-    try {
-      const existingVoice = activeVoices[sound.id];
-      if (existingVoice) {
-        await apiStopSound(sound.id);
-        removeActiveVoice(sound.id);
-      } else {
-        collapseOtherCards(sound.id);
-        const status = await apiPlaySound(sound.id);
-        upsertActiveVoice(status);
+  const handlePlayToggle = useCallback(
+    async (sound: SoundRecord) => {
+      try {
+        const existingVoice = useSoundpadStore.getState().activeVoices[sound.id];
+        if (existingVoice) {
+          await apiStopSound(sound.id);
+          removeActiveVoice(sound.id);
+        } else {
+          collapseOtherCards(sound.id);
+          const status = await apiPlaySound(sound.id);
+          upsertActiveVoice(status);
+        }
+      } catch (err) {
+        pushNotification({
+          type: "error",
+          title: t("toast.playError"),
+          message: err instanceof Error ? err.message : String(err),
+        });
       }
-    } catch (err) {
-      pushNotification({
-        type: "error",
-        title: t("toast.playError"),
-        message: err instanceof Error ? err.message : String(err),
-      });
-    }
-  };
+    },
+    [collapseOtherCards, pushNotification, removeActiveVoice, t, upsertActiveVoice]
+  );
 
-  const handleStopSound = async (soundId: string) => {
-    await apiStopSound(soundId);
-    removeActiveVoice(soundId);
-  };
+  const handleStopSound = useCallback(
+    async (soundId: string) => {
+      await apiStopSound(soundId);
+      removeActiveVoice(soundId);
+    },
+    [removeActiveVoice]
+  );
 
-  const handleStopAll = async () => {
+  const handleStopAll = useCallback(async () => {
     await apiStopAllSounds();
     clearActiveVoices();
-  };
+  }, [clearActiveVoices]);
 
   const handleInvalidateSounds = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: ["sounds"] });
   }, [queryClient]);
 
-  const handleToggleFavorite = async (sound: SoundRecord) => {
-    await apiToggleFavorite(sound.id, !sound.is_favorite);
-    queryClient.invalidateQueries({ queryKey: ["sounds"] });
-  };
+  const handleToggleFavorite = useCallback(
+    async (sound: SoundRecord) => {
+      await apiToggleFavorite(sound.id, !sound.is_favorite);
+      queryClient.invalidateQueries({ queryKey: ["sounds"] });
+    },
+    [queryClient]
+  );
 
-  const handleChangeGainAndSpeed = async (
-    soundId: string,
-    gain?: number,
-    speed?: number
-  ) => {
-    // Optimistically update React Query cache in-place without triggering a full list refetch
-    queryClient.setQueryData<SoundRecord[]>(["sounds"], (prev) => {
-      if (!prev) return prev;
-      return prev.map((s) =>
-        s.id === soundId
-          ? {
-              ...s,
-              volume_gain: gain !== undefined ? gain : s.volume_gain,
-              speed_ratio: speed !== undefined ? speed : s.speed_ratio,
-            }
-          : s
-      );
-    });
-    await apiUpdateSoundGainAndSpeed(soundId, gain, speed);
-  };
+  const handleChangeGainAndSpeed = useCallback(
+    async (soundId: string, gain?: number, speed?: number) => {
+      // Optimistically update React Query cache in-place without triggering a full list refetch
+      queryClient.setQueryData<SoundRecord[]>(["sounds"], (prev) => {
+        if (!prev) return prev;
+        return prev.map((s) =>
+          s.id === soundId
+            ? {
+                ...s,
+                volume_gain: gain !== undefined ? gain : s.volume_gain,
+                speed_ratio: speed !== undefined ? speed : s.speed_ratio,
+              }
+            : s
+        );
+      });
+      await apiUpdateSoundGainAndSpeed(soundId, gain, speed);
+    },
+    [queryClient]
+  );
 
   const handleRenameSound = async (soundId: string, newTitle: string) => {
     try {
@@ -289,15 +297,18 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleRemoveFromLibrary = async (soundId: string) => {
-    await apiRemoveSoundReference(soundId);
-    queryClient.invalidateQueries({ queryKey: ["sounds"] });
-    pushNotification({
-      type: "info",
-      title: t("toast.removedTitle"),
-      message: t("toast.removedMsg"),
-    });
-  };
+  const handleRemoveFromLibrary = useCallback(
+    async (soundId: string) => {
+      await apiRemoveSoundReference(soundId);
+      queryClient.invalidateQueries({ queryKey: ["sounds"] });
+      pushNotification({
+        type: "info",
+        title: t("toast.removedTitle"),
+        message: t("toast.removedMsg"),
+      });
+    },
+    [pushNotification, queryClient, t]
+  );
 
   const handleDeletePermanently = async (soundId: string) => {
     try {
@@ -330,17 +341,17 @@ export const App: React.FC = () => {
     });
   };
 
-  const handleToggleCollection = async (
-    collectionId: string,
-    soundId: string
-  ) => {
-    const added = await apiToggleSoundCollection(collectionId, soundId);
-    queryClient.invalidateQueries({ queryKey: ["collections"] });
-    pushNotification({
-      type: "info",
-      title: added ? t("toast.collectionAdded") : t("toast.collectionRemoved"),
-    });
-  };
+  const handleToggleCollection = useCallback(
+    async (collectionId: string, soundId: string) => {
+      const added = await apiToggleSoundCollection(collectionId, soundId);
+      queryClient.invalidateQueries({ queryKey: ["collections"] });
+      pushNotification({
+        type: "info",
+        title: added ? t("toast.collectionAdded") : t("toast.collectionRemoved"),
+      });
+    },
+    [pushNotification, queryClient, t]
+  );
 
   const handleSeedSamplePack = async () => {
     const folder =
@@ -389,7 +400,6 @@ export const App: React.FC = () => {
     outputLabel.toLowerCase().includes("cable") ||
     outputLabel.toLowerCase().includes("vb-audio");
 
-  const activeVoiceCount = Object.keys(activeVoices).length;
   const monitorVolPct = Math.max(
     0,
     Math.min(200, Math.round((effectiveSettings.monitor_volume ?? 1.0) * 100))

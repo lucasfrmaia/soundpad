@@ -3,7 +3,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread;
-use crossbeam_channel::{unbounded, Sender};
+use std::time::Duration;
+use crossbeam_channel::{unbounded, RecvTimeoutError, Sender};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
@@ -33,7 +34,20 @@ struct RouteConfig {
 
 enum OutputThreadCommand {
     Reconfigure(RouteConfig),
+    NotifyActivity,
 }
+
+/// Hints Windows to release freed heap pages back to the OS working set after playback ends.
+#[cfg(target_os = "windows")]
+fn trim_process_working_set() {
+    use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+    unsafe {
+        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn trim_process_working_set() {}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EngineSnapshot {
@@ -56,7 +70,7 @@ pub struct AudioEngine {
     last_route_cfg: Mutex<RouteConfig>,
     app_capture_queue: Arc<Mutex<VecDeque<f32>>>,
     app_capture: AppAudioCapture,
-    speed_generations: Mutex<HashMap<String, u64>>,
+    speed_generations: Arc<Mutex<HashMap<String, u64>>>,
     speed_gen_counter: AtomicU64,
 }
 
@@ -71,7 +85,13 @@ impl AudioEngine {
             m.clipping_policy = initial_settings.clipping_policy.clone();
         }
 
-        let cache = Arc::new(AudioBufferCache::new(64));
+        // Strict RAM-bounded LRU cache: max 16 short clips, 24 MB total, never caches files > 8 MB decoded
+        let cache = Arc::new(AudioBufferCache::new_bounded(
+            16,
+            24 * 1024 * 1024,
+            8 * 1024 * 1024,
+        ));
+        let speed_generations = Arc::new(Mutex::new(HashMap::new()));
         let sample_rate = Arc::new(Mutex::new(48000u32));
         let active_device_label = Arc::new(Mutex::new("Inicializando áudio...".to_string()));
         let mic_gain_bits = Arc::new(AtomicU32::new(
@@ -94,6 +114,8 @@ impl AudioEngine {
         let (cmd_tx, cmd_rx) = unbounded::<OutputThreadCommand>();
 
         let mixer_thread = mixer.clone();
+        let cache_thread = cache.clone();
+        let speed_gen_thread = speed_generations.clone();
         let sr_thread = sample_rate.clone();
         let label_thread = active_device_label.clone();
         let mic_gain_thread = mic_gain_bits.clone();
@@ -290,10 +312,66 @@ impl AudioEngine {
 
                 configure_streams(init_route_for_thread);
 
-                while let Ok(cmd) = cmd_rx.recv() {
-                    match cmd {
-                        OutputThreadCommand::Reconfigure(cfg) => {
-                            configure_streams(cfg);
+                // Demand-driven maintenance: sleeps infinitely on recv() with 0 wakeups when clean & idle.
+                // After audio plays, checks every 4s to drop retired buffers off the audio thread,
+                // evict cached clips idle > 20s, and return freed pages to Windows.
+                let mut needs_idle_cleanup = false;
+                loop {
+                    let msg = if needs_idle_cleanup {
+                        match cmd_rx.recv_timeout(Duration::from_secs(4)) {
+                            Ok(cmd) => Some(cmd),
+                            Err(RecvTimeoutError::Timeout) => None,
+                            Err(RecvTimeoutError::Disconnected) => break,
+                        }
+                    } else {
+                        match cmd_rx.recv() {
+                            Ok(cmd) => Some(cmd),
+                            Err(_) => break,
+                        }
+                    };
+
+                    if let Some(cmd) = msg {
+                        match cmd {
+                            OutputThreadCommand::Reconfigure(cfg) => {
+                                configure_streams(cfg);
+                            }
+                            OutputThreadCommand::NotifyActivity => {
+                                needs_idle_cleanup = true;
+                            }
+                        }
+                    }
+
+                    if needs_idle_cleanup {
+                        let retired = {
+                            let mut m = mixer_thread.lock();
+                            m.take_retired_voices()
+                        };
+                        let had_retired = !retired.is_empty();
+                        drop(retired);
+
+                        let is_playing = mixer_thread.lock().has_any_voices();
+                        let mut reclaimed_memory = had_retired;
+
+                        if !is_playing {
+                            let mut sg = speed_gen_thread.lock();
+                            if !sg.is_empty() {
+                                sg.clear();
+                                sg.shrink_to_fit();
+                            }
+                            drop(sg);
+
+                            let freed_bytes = cache_thread.evict_expired(Duration::from_secs(20));
+                            if freed_bytes > 0 {
+                                reclaimed_memory = true;
+                            }
+                        }
+
+                        if reclaimed_memory && !is_playing {
+                            trim_process_working_set();
+                        }
+
+                        if !is_playing && cache_thread.is_empty() {
+                            needs_idle_cleanup = false;
                         }
                     }
                 }
@@ -313,7 +391,7 @@ impl AudioEngine {
             last_route_cfg: Mutex::new(init_route_cfg),
             app_capture_queue,
             app_capture,
-            speed_generations: Mutex::new(HashMap::new()),
+            speed_generations,
             speed_gen_counter: AtomicU64::new(1),
         }
     }
@@ -380,6 +458,7 @@ impl AudioEngine {
         );
         let status = voice.status();
         self.mixer.lock().add_voice(voice);
+        let _ = self.cmd_tx.send(OutputThreadCommand::NotifyActivity);
         Ok(status)
     }
 
@@ -402,6 +481,7 @@ impl AudioEngine {
         );
         let status = voice.status();
         self.mixer.lock().add_voice(voice);
+        let _ = self.cmd_tx.send(OutputThreadCommand::NotifyActivity);
         status
     }
 
@@ -411,10 +491,12 @@ impl AudioEngine {
 
     pub fn stop_sound(&self, sound_id: &str) {
         self.mixer.lock().stop_sound(sound_id);
+        let _ = self.cmd_tx.send(OutputThreadCommand::NotifyActivity);
     }
 
     pub fn stop_all(&self) {
         self.mixer.lock().stop_all();
+        let _ = self.cmd_tx.send(OutputThreadCommand::NotifyActivity);
     }
 
     pub fn set_live_gain(&self, sound_id: &str, gain: f32) {
@@ -505,10 +587,19 @@ impl AudioEngine {
     }
 
     pub fn snapshot(&self) -> EngineSnapshot {
-        let mut m = self.mixer.lock();
-        let active_voices = m.active_statuses();
-        let finished_sound_ids = m.take_finished_sounds();
-        drop(m);
+        let (active_voices, finished_sound_ids, retired) = {
+            let mut m = self.mixer.lock();
+            (
+                m.active_statuses(),
+                m.take_finished_sounds(),
+                m.take_retired_voices(),
+            )
+        };
+        let had_retired = !retired.is_empty();
+        drop(retired);
+        if had_retired && active_voices.is_empty() {
+            trim_process_working_set();
+        }
 
         EngineSnapshot {
             active_voices,

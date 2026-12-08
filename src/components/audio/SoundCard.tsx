@@ -72,7 +72,7 @@ function sliderPosToSpeed(pos: number): number {
   return Number((1.0 + ((clamped - 50) / 50) * 1.0).toFixed(2));
 }
 
-export const SoundCard: React.FC<SoundCardProps> = ({
+export const SoundCard: React.FC<SoundCardProps> = React.memo(({
   index,
   sound,
   viewMode,
@@ -616,4 +616,4 @@ export const SoundCard: React.FC<SoundCardProps> = ({
       </div>
     );
   }
-};
+});

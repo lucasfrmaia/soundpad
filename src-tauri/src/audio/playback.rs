@@ -17,9 +17,7 @@ pub struct PlaybackVoiceStatus {
 pub struct ActiveVoice {
     pub voice_id: String,
     pub sound_id: String,
-    /// Original decoded stereo buffer (at device sample rate)
-    pub source_samples: Arc<Vec<f32>>,
-    /// Active playback stereo buffer (either identical to source_samples when speed==1.0, or WSOLA-processed)
+    /// Active playback stereo buffer (either identical to source when speed==1.0, or WSOLA-processed)
     pub processed_samples: Arc<Vec<f32>>,
     /// Smooth crossfade state when swapping buffers live (prevents clicks/pops on speed change)
     crossfade_old_samples: Option<Arc<Vec<f32>>>,
@@ -65,7 +63,6 @@ impl ActiveVoice {
         Self {
             voice_id,
             sound_id,
-            source_samples,
             processed_samples,
             crossfade_old_samples: None,
             crossfade_old_cursor: 0,

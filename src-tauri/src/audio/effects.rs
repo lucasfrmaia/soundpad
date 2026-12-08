@@ -92,6 +92,8 @@ pub fn wsola_time_stretch_stereo(
             output[f * 2 + 1] /= n;
         }
     }
+    drop(norm);
+    output.shrink_to_fit();
 
     output
 }

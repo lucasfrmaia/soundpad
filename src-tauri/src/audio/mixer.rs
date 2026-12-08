@@ -5,6 +5,7 @@ use crate::settings::ClippingPolicy;
 
 pub struct AudioMixer {
     voices: Vec<ActiveVoice>,
+    retired_voices: Vec<ActiveVoice>,
     pub master_volume: f32,
     pub allow_concurrent: bool,
     pub max_voices: usize,
@@ -16,6 +17,7 @@ impl AudioMixer {
     pub fn new() -> Self {
         Self {
             voices: Vec::with_capacity(16),
+            retired_voices: Vec::with_capacity(16),
             master_volume: 1.0,
             allow_concurrent: false,
             max_voices: 8,
@@ -116,6 +118,15 @@ impl AudioMixer {
         std::mem::take(&mut self.finished_sound_ids)
     }
 
+    /// Moves finished ActiveVoices out so large Vec<f32> buffers are deallocated OFF the audio callback thread.
+    pub fn take_retired_voices(&mut self) -> Vec<ActiveVoice> {
+        std::mem::take(&mut self.retired_voices)
+    }
+
+    pub fn has_any_voices(&self) -> bool {
+        !self.voices.is_empty()
+    }
+
     /// Renders `frames` stereo frames into `out_stereo` (length = frames * 2)
     pub fn render_stereo_block(&mut self, out_stereo: &mut [f32]) {
         out_stereo.fill(0.0);
@@ -165,8 +176,11 @@ impl AudioMixer {
                     .voices
                     .iter()
                     .any(|v| v.sound_id == removed.sound_id && !v.finished);
-                if !still_playing {
-                    self.finished_sound_ids.push(removed.sound_id);
+                if !still_playing && self.finished_sound_ids.len() < 128 {
+                    self.finished_sound_ids.push(removed.sound_id.clone());
+                }
+                if self.retired_voices.len() < 32 {
+                    self.retired_voices.push(removed);
                 }
             } else {
                 i += 1;

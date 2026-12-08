@@ -538,7 +538,21 @@ impl DownloadManager {
     }
 
     pub fn list_tasks(&self) -> Vec<DownloadTaskStatus> {
-        let map = self.tasks.lock();
+        let mut map = self.tasks.lock();
+        if map.len() > 30 {
+            let mut finished_keys: Vec<String> = map
+                .iter()
+                .filter(|(_, v)| {
+                    matches!(v.status.as_str(), "completed" | "failed" | "cancelled")
+                })
+                .map(|(k, _)| k.clone())
+                .collect();
+            finished_keys.sort();
+            let to_remove = map.len().saturating_sub(25).min(finished_keys.len());
+            for k in finished_keys.into_iter().take(to_remove) {
+                map.remove(&k);
+            }
+        }
         let mut list: Vec<DownloadTaskStatus> = map.values().cloned().collect();
         list.sort_by(|a, b| b.task_id.cmp(&a.task_id));
         list

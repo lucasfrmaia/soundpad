@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
@@ -146,7 +147,13 @@ pub fn decode_audio_file(path: &Path, target_sample_rate: u32) -> AppResult<Deco
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| AppError::Decode(format!("Codec não suportado: {e}")))?;
 
-    let mut stereo_samples: Vec<f32> = Vec::with_capacity(src_sample_rate as usize * 10);
+    let estimated_samples = track
+        .codec_params
+        .n_frames
+        .map(|f| (f as usize).saturating_mul(2).min(src_sample_rate as usize * 60))
+        .unwrap_or_else(|| src_sample_rate as usize * 4);
+    let mut stereo_samples: Vec<f32> = Vec::with_capacity(estimated_samples);
+    let mut reusable_buf: Option<SampleBuffer<f32>> = None;
 
     loop {
         let packet = match format.next_packet() {
@@ -171,17 +178,26 @@ pub fn decode_audio_file(path: &Path, target_sample_rate: u32) -> AppResult<Deco
             Ok(audio_buf) => {
                 let spec = *audio_buf.spec();
                 let duration = audio_buf.capacity() as u64;
-                let mut sample_buf = SampleBuffer::<f32>::new(duration, spec);
+                let need_realloc = match reusable_buf {
+                    Some(ref sb) => sb.capacity() < duration as usize * spec.channels.count(),
+                    None => true,
+                };
+                if need_realloc {
+                    reusable_buf = Some(SampleBuffer::<f32>::new(duration, spec));
+                }
+                let sample_buf = reusable_buf.as_mut().unwrap();
                 sample_buf.copy_interleaved_ref(audio_buf);
 
                 let raw = sample_buf.samples();
                 let ch = spec.channels.count();
                 if ch == 1 {
+                    stereo_samples.reserve(raw.len() * 2);
                     for &s in raw {
                         stereo_samples.push(s);
                         stereo_samples.push(s);
                     }
                 } else if ch >= 2 {
+                    stereo_samples.reserve((raw.len() / ch) * 2);
                     for frame in raw.chunks(ch) {
                         stereo_samples.push(frame[0]);
                         stereo_samples.push(frame[1]);
@@ -192,12 +208,16 @@ pub fn decode_audio_file(path: &Path, target_sample_rate: u32) -> AppResult<Deco
             Err(_) => break,
         }
     }
+    drop(reusable_buf);
 
-    let final_samples = if src_sample_rate != target_sample_rate && !stereo_samples.is_empty() {
-        resample_stereo_linear(&stereo_samples, src_sample_rate, target_sample_rate)
+    let mut final_samples = if src_sample_rate != target_sample_rate && !stereo_samples.is_empty() {
+        let resampled = resample_stereo_linear(&stereo_samples, src_sample_rate, target_sample_rate);
+        drop(stereo_samples);
+        resampled
     } else {
         stereo_samples
     };
+    final_samples.shrink_to_fit();
 
     let total_frames = final_samples.len() / 2;
     let duration_ms = (total_frames as f64 / target_sample_rate as f64) * 1000.0;
@@ -272,40 +292,106 @@ pub fn compute_waveform_peaks(stereo_samples: &[f32], num_buckets: usize) -> Vec
     peaks
 }
 
-/// Thread-safe bounded LRU cache for decoded audio buffers
+struct CacheEntry {
+    buffer: DecodedAudioBuffer,
+    bytes: usize,
+    last_used: Instant,
+}
+
+/// Thread-safe byte-bounded LRU cache with automatic idle TTL eviction
 pub struct AudioBufferCache {
-    entries: Mutex<HashMap<(String, u32), DecodedAudioBuffer>>,
+    entries: Mutex<HashMap<(String, u32), CacheEntry>>,
     max_entries: usize,
+    max_total_bytes: usize,
+    max_entry_bytes: usize,
 }
 
 impl AudioBufferCache {
     pub fn new(max_entries: usize) -> Self {
+        Self::new_bounded(max_entries, 24 * 1024 * 1024, 8 * 1024 * 1024)
+    }
+
+    pub fn new_bounded(
+        max_entries: usize,
+        max_total_bytes: usize,
+        max_entry_bytes: usize,
+    ) -> Self {
         Self {
             entries: Mutex::new(HashMap::new()),
-            max_entries,
+            max_entries: max_entries.max(1),
+            max_total_bytes,
+            max_entry_bytes,
         }
     }
 
     pub fn get_or_decode(&self, path: &Path, target_rate: u32) -> AppResult<DecodedAudioBuffer> {
         let key = (path.to_string_lossy().to_string(), target_rate);
         {
-            let guard = self.entries.lock();
-            if let Some(buf) = guard.get(&key) {
-                return Ok(buf.clone());
+            let mut guard = self.entries.lock();
+            if let Some(entry) = guard.get_mut(&key) {
+                entry.last_used = Instant::now();
+                return Ok(entry.buffer.clone());
             }
         }
 
         let decoded = decode_audio_file(path, target_rate)?;
-        {
+        let entry_bytes = decoded.samples.capacity().saturating_mul(std::mem::size_of::<f32>());
+
+        // Never retain huge decoded songs (> max_entry_bytes, e.g. > ~20s) in RAM after playback
+        if entry_bytes <= self.max_entry_bytes {
             let mut guard = self.entries.lock();
-            if guard.len() >= self.max_entries {
-                if let Some(first_key) = guard.keys().next().cloned() {
-                    guard.remove(&first_key);
+            let mut current_bytes: usize = guard.values().map(|e| e.bytes).sum();
+
+            // Evict least-recently-used entries until within entry count & RAM byte budget
+            while guard.len() >= self.max_entries
+                || (current_bytes.saturating_add(entry_bytes) > self.max_total_bytes
+                    && !guard.is_empty())
+            {
+                let lru_key = guard
+                    .iter()
+                    .min_by_key(|(_, e)| e.last_used)
+                    .map(|(k, _)| k.clone());
+                if let Some(k) = lru_key {
+                    if let Some(removed) = guard.remove(&k) {
+                        current_bytes = current_bytes.saturating_sub(removed.bytes);
+                    }
+                } else {
+                    break;
                 }
             }
-            guard.insert(key, decoded.clone());
+
+            guard.insert(
+                key,
+                CacheEntry {
+                    buffer: decoded.clone(),
+                    bytes: entry_bytes,
+                    last_used: Instant::now(),
+                },
+            );
         }
         Ok(decoded)
+    }
+
+    /// Evicts cached buffers not accessed within `ttl`. Returns total bytes freed.
+    pub fn evict_expired(&self, ttl: Duration) -> usize {
+        let now = Instant::now();
+        let mut guard = self.entries.lock();
+        let mut freed_bytes = 0usize;
+        guard.retain(|_, entry| {
+            let keep = now.saturating_duration_since(entry.last_used) < ttl;
+            if !keep {
+                freed_bytes = freed_bytes.saturating_add(entry.bytes);
+            }
+            keep
+        });
+        if guard.is_empty() {
+            guard.shrink_to_fit();
+        }
+        freed_bytes
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.lock().is_empty()
     }
 
     pub fn invalidate(&self, path: &Path) {

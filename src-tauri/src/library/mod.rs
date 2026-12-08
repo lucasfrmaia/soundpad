@@ -46,7 +46,12 @@ pub fn scan_and_reconcile_directory(db: &Database, folder_path: &Path) -> AppRes
     }
 
     let existing = db.list_sounds()?;
-    let mut seen_paths = std::collections::HashSet::<String>::new();
+    let existing_by_path: std::collections::HashMap<&str, (u64, bool)> = existing
+        .iter()
+        .map(|rec| (rec.file_path.as_str(), (rec.file_size_bytes, rec.is_missing)))
+        .collect();
+    let mut seen_paths = std::collections::HashSet::<String>::with_capacity(existing.len());
+    let mut new_or_changed_paths: Vec<PathBuf> = Vec::new();
 
     let entries = fs::read_dir(folder_path)?;
     for entry in entries.flatten() {
@@ -54,23 +59,43 @@ pub fn scan_and_reconcile_directory(db: &Database, folder_path: &Path) -> AppRes
         if path.is_file() && is_supported_audio_file(&path) {
             let norm_path = normalize_path_string(&path);
             seen_paths.insert(norm_path.clone());
-            let _ = import_or_update_single_file(db, &path);
+
+            // Fast path: skip Symphonia header probe + SHA-256 hashing for unchanged files already in DB
+            let unchanged = existing_by_path
+                .get(norm_path.as_str())
+                .and_then(|&(saved_size, is_missing)| {
+                    if is_missing {
+                        return Some(false);
+                    }
+                    let disk_size = fs::metadata(&path).ok()?.len();
+                    Some(disk_size == saved_size)
+                })
+                .unwrap_or(false);
+
+            if !unchanged {
+                new_or_changed_paths.push(path);
+            }
         }
     }
 
     // Mark files that disappeared from the folder as missing first so rename reconciliation works
-    for rec in existing {
+    let mut marked_any_missing = false;
+    for rec in &existing {
         if !seen_paths.contains(&rec.file_path) && !Path::new(&rec.file_path).exists() {
             let _ = db.mark_missing_by_path(&rec.file_path);
+            marked_any_missing = true;
         }
     }
 
-    // Second pass for any newly renamed files that can now match a missing file's hash
-    let entries_pass2 = fs::read_dir(folder_path)?;
-    for entry in entries_pass2.flatten() {
-        let path = entry.path();
-        if path.is_file() && is_supported_audio_file(&path) {
-            let _ = import_or_update_single_file(db, &path);
+    // Only probe/hash new or modified files (instead of re-hashing every unchanged file twice!)
+    for path in &new_or_changed_paths {
+        let _ = import_or_update_single_file(db, path);
+    }
+
+    // If any file disappeared and wasn't reconciled yet, do a targeted pass over new files only
+    if marked_any_missing && !new_or_changed_paths.is_empty() {
+        for path in &new_or_changed_paths {
+            let _ = import_or_update_single_file(db, path);
         }
     }
 

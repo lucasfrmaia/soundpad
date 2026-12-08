@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
   DndContext,
   closestCenter,
@@ -75,21 +75,19 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   onSeedSamplePack,
 }) => {
   const { t, locale } = useI18n();
-  const {
-    activeTab,
-    selectedCollectionId,
-    selectedSoundId,
-    searchQuery,
-    sortMode,
-    viewMode,
-    expandedCardIds,
-    activeVoices,
-    setSelectedSoundId,
-    toggleCardControls,
-    openInEditor,
-    setActiveTab,
-    setSearchQuery,
-  } = useSoundpadStore();
+  const activeTab = useSoundpadStore((s) => s.activeTab);
+  const selectedCollectionId = useSoundpadStore((s) => s.selectedCollectionId);
+  const selectedSoundId = useSoundpadStore((s) => s.selectedSoundId);
+  const searchQuery = useSoundpadStore((s) => s.searchQuery);
+  const sortMode = useSoundpadStore((s) => s.sortMode);
+  const viewMode = useSoundpadStore((s) => s.viewMode);
+  const expandedCardIds = useSoundpadStore((s) => s.expandedCardIds);
+  const activeVoices = useSoundpadStore((s) => s.activeVoices);
+  const setSelectedSoundId = useSoundpadStore((s) => s.setSelectedSoundId);
+  const toggleCardControls = useSoundpadStore((s) => s.toggleCardControls);
+  const openInEditor = useSoundpadStore((s) => s.openInEditor);
+  const setActiveTab = useSoundpadStore((s) => s.setActiveTab);
+  const setSearchQuery = useSoundpadStore((s) => s.setSearchQuery);
 
   const [soundPendingDelete, setSoundPendingDelete] =
     useState<SoundRecord | null>(null);
@@ -161,6 +159,21 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     }
   }, [searchedSounds, sortMode, locale]);
 
+  const sortableIds = useMemo(
+    () => displayedSounds.map((s) => s.id),
+    [displayedSounds]
+  );
+
+  const handleRemoveSoundCard = useCallback(
+    (s: SoundRecord) => onRemoveFromLibrary(s.id),
+    [onRemoveFromLibrary]
+  );
+
+  const handleOpenSettings = useCallback(
+    () => setActiveTab("settings"),
+    [setActiveTab]
+  );
+
   const headerTitle = useMemo(() => {
     if (activeTab === "favorites") return t("sidebar.favorites");
     if (activeTab === "collection" && activeCollection)
@@ -190,7 +203,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         isVbCableActive={isVbCableActive}
         onAddSoundFiles={onAddSoundFiles}
         onCreateCollection={onCreateCollection}
-        onOpenFolderSettings={() => setActiveTab("settings")}
+        onOpenFolderSettings={handleOpenSettings}
       />
 
       <div className="flex-1 overflow-y-auto px-6 pb-8 pt-1">
@@ -269,7 +282,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             onDragEnd={handleDragEnd}
           >
             <SortableContext
-              items={displayedSounds.map((s) => s.id)}
+              items={sortableIds}
               strategy={
                 viewMode === "grid"
                   ? rectSortingStrategy
@@ -295,10 +308,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     onToggleExpandControls={toggleCardControls}
                     onChangeGainAndSpeed={onChangeGainAndSpeed}
                     onEditInWaveform={openInEditor}
-                    onRequestRename={(s) => setSoundPendingRename(s)}
-                    onShowInfo={(s) => setSoundPendingInfo(s)}
-                    onRemoveFromLibrary={(s) => onRemoveFromLibrary(s.id)}
-                    onDeletePermanently={(s) => setSoundPendingDelete(s)}
+                    onRequestRename={setSoundPendingRename}
+                    onShowInfo={setSoundPendingInfo}
+                    onRemoveFromLibrary={handleRemoveSoundCard}
+                    onDeletePermanently={setSoundPendingDelete}
                     onOpenLocation={onOpenLocation}
                     onToggleCollection={onToggleCollection}
                   />
