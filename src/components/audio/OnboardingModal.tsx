@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { FolderOpen, FolderPlus, Radio, Sparkles, CheckCircle2, Disc3 } from "lucide-react";
 import { useI18n } from "@/i18n";
 import {
+  apiGetDefaultLibraryPath,
   apiSeedStarterAudioPack,
   apiSelectOrChangeLibraryFolder,
   isTauriRuntime,
@@ -18,11 +19,20 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
   onCompleted,
 }) => {
   const { t } = useI18n();
-  const [folderPath, setFolderPath] = useState("C:\\Users\\Public\\Music\\VortexSoundpad");
+  const [folderPath, setFolderPath] = useState("");
   const [includeStarterPack, setIncludeStarterPack] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const pushNotification = useSoundpadStore((s) => s.pushNotification);
+
+  useEffect(() => {
+    if (!open || folderPath) return;
+    apiGetDefaultLibraryPath()
+      .then((resolved) => {
+        if (resolved) setFolderPath(resolved);
+      })
+      .catch(() => {});
+  }, [open, folderPath]);
 
   if (!open) return null;
 

@@ -37,13 +37,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCreateCollection,
 }) => {
   const { t } = useI18n();
-  const {
-    activeTab,
-    selectedCollectionId,
-    appCaptureStatus,
-    setActiveTab,
-    pushNotification,
-  } = useSoundpadStore();
+  const activeTab = useSoundpadStore((s) => s.activeTab);
+  const selectedCollectionId = useSoundpadStore((s) => s.selectedCollectionId);
+  const appCaptureStatus = useSoundpadStore((s) => s.appCaptureStatus);
+  const setActiveTab = useSoundpadStore((s) => s.setActiveTab);
+  const pushNotification = useSoundpadStore((s) => s.pushNotification);
 
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -157,16 +155,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       : "bg-transparent border-transparent text-app-subtle hover:text-app-text hover:bg-app-hover/60"
                 }`}
               >
-                {item.isLiveBadge && (
-                  <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-80" />
-                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500 border border-app-rail" />
-                  </span>
-                )}
-                <Icon
-                  className="w-[18px] h-[18px]"
-                  strokeWidth={isHighlighted || item.isLiveBadge ? 2.2 : 1.8}
-                />
+                <span className="relative inline-flex items-center justify-center">
+                  <Icon
+                    className="w-[18px] h-[18px]"
+                    strokeWidth={isHighlighted || item.isLiveBadge ? 2.2 : 1.8}
+                  />
+                  {item.isLiveBadge && (
+                    <span
+                      aria-label="Ativo"
+                      className="absolute -top-1 -right-1.5 flex h-2.5 w-2.5"
+                    >
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-85" />
+                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500 ring-2 ring-app-rail shadow-[0_0_8px_rgba(239,68,68,0.9)]" />
+                    </span>
+                  )}
+                </span>
                 <span
                   className={`text-[10px] leading-none font-medium tracking-tight ${
                     item.isLiveBadge

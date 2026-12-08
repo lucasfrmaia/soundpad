@@ -69,6 +69,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::get_default_library_path,
             commands::get_settings,
             commands::update_settings,
             commands::select_or_change_library_folder,

@@ -757,7 +757,7 @@ class LocalAudioRuntime {
         current.status_detail = `Convertendo para .${targetFormat.toUpperCase()} com FFmpeg...`;
       } else {
         window.clearInterval(stepInterval);
-        const folder = this.getSettings().library_path || "C:\\Users\\Public\\Music\\Soundpad";
+        const folder = this.getSettings().library_path || "VortexSoundpad";
         const sounds = this.getSounds();
         const now = new Date().toISOString();
         const newSound: SoundRecord = {
@@ -828,6 +828,13 @@ export const localRuntime = new LocalAudioRuntime();
 // Unified API Functions (Tauri Backend first, WebAudio Runtime fallback)
 // ============================================================================
 
+export async function apiGetDefaultLibraryPath(): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>("get_default_library_path");
+  }
+  return "Music\\VortexSoundpad";
+}
+
 export async function apiGetSettings(): Promise<AppSettings> {
   if (isTauriRuntime()) {
     return invoke<AppSettings>("get_settings");
@@ -881,7 +888,7 @@ export async function apiImportAudioFiles(filePaths: string[]): Promise<SoundRec
 
 export async function apiImportBrowserFileObjects(files: File[]): Promise<SoundRecord[]> {
   const settings = localRuntime.getSettings();
-  const folder = settings.library_path || "C:\\Users\\Public\\Music\\Soundpad";
+  const folder = settings.library_path || "VortexSoundpad";
   const imported: SoundRecord[] = [];
   for (const f of files) {
     const rec = await localRuntime.registerRealAudioFile(f, folder);
@@ -1127,8 +1134,8 @@ export async function apiGetAudioDevices(): Promise<AudioDeviceInfo[]> {
       status: "ready",
     },
     {
-      id: "Alto-falantes / Headphones (Realtek High Definition Audio)",
-      name: "Alto-falantes / Headphones (Realtek High Definition Audio)",
+      id: "Default Audio Output",
+      name: "Dispositivo de Saída Padrão",
       is_default: true,
       is_vb_cable: false,
       sample_rate: 48000,
@@ -1144,8 +1151,8 @@ export async function apiGetInputAudioDevices(): Promise<AudioDeviceInfo[]> {
   }
   return [
     {
-      id: "Microfone (USB Audio)",
-      name: "Microfone (USB Audio)",
+      id: "Default Microphone",
+      name: "Microfone Padrão",
       is_default: true,
       is_vb_cable: false,
       sample_rate: 48000,

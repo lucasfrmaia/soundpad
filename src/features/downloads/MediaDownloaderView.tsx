@@ -260,63 +260,69 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
   const isYoutube = selectedPlatform === "youtube";
 
   return (
-    <div className="flex-1 h-full overflow-y-auto px-6 py-8 flex flex-col items-center bg-app-bg select-none">
-      {/* Segmented Platform Switcher */}
-      <div className="inline-flex items-center p-1 rounded-xl bg-app-card border border-app-border mb-8">
-        <button
-          type="button"
-          onClick={() => setSelectedPlatform("youtube")}
-          className={`h-8 px-4 rounded-lg text-xs font-bold flex items-center gap-2 transition-all ${
-            isYoutube
-              ? "bg-app-hover text-app-text border border-app-border-strong shadow-sm"
-              : "text-app-muted hover:text-app-text"
-          }`}
-        >
-          <Youtube className={`w-3.5 h-3.5 ${isYoutube ? "text-red-500" : ""}`} />
-          <span>{t("downloader.youtubeTab")}</span>
-        </button>
+    <div className="flex-1 h-full overflow-y-auto px-6 py-6 bg-app-bg select-none">
+      <div className="max-w-3xl mx-auto space-y-5 pb-12">
+        {/* Clean Header (matches Settings & Guide) */}
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div
+              className={`w-9 h-9 rounded-xl flex items-center justify-center border shrink-0 ${
+                isYoutube
+                  ? "bg-red-500/10 border-red-500/30 text-red-400"
+                  : "bg-pink-500/10 border-pink-500/30 text-pink-400"
+              }`}
+            >
+              {isYoutube ? (
+                <Youtube className="w-4 h-4" />
+              ) : (
+                <Instagram className="w-4 h-4" />
+              )}
+            </div>
+            <div>
+              <h1 className="text-lg font-extrabold text-app-text tracking-tight">
+                {isYoutube
+                  ? t("downloader.youtubeTitle")
+                  : t("downloader.instagramTitle")}
+              </h1>
+              <p className="text-xs text-app-muted mt-0.5">
+                {t("downloader.subtitle")}
+              </p>
+            </div>
+          </div>
+        </header>
 
-        <button
-          type="button"
-          onClick={() => setSelectedPlatform("instagram")}
-          className={`h-8 px-4 rounded-lg text-xs font-bold flex items-center gap-2 transition-all ${
-            !isYoutube
-              ? "bg-app-hover text-app-text border border-app-border-strong shadow-sm"
-              : "text-app-muted hover:text-app-text"
-          }`}
-        >
-          <Instagram className={`w-3.5 h-3.5 ${!isYoutube ? "text-pink-500" : ""}`} />
-          <span>{t("downloader.instagramTab")}</span>
-        </button>
-      </div>
-
-      {/* Studio Media Extraction Console */}
-      <div className="w-full max-w-2xl">
-        <div className="p-6 sm:p-8 rounded-2xl bg-app-card border border-app-border shadow-card text-center">
-          <div
-            className={`w-12 h-12 mx-auto rounded-xl flex items-center justify-center border mb-4 ${
+        {/* Segmented Platform Switcher */}
+        <div className="inline-flex items-center p-1 rounded-xl bg-app-card/80 border border-app-border gap-1">
+          <button
+            type="button"
+            onClick={() => setSelectedPlatform("youtube")}
+            className={`h-8 px-3.5 rounded-lg text-xs font-bold flex items-center gap-2 transition-all ${
               isYoutube
-                ? "bg-red-500/10 border-red-500/30 text-red-400"
-                : "bg-pink-500/10 border-pink-500/30 text-pink-400"
+                ? "bg-app-accent text-[#090c05] shadow-sm"
+                : "text-app-muted hover:text-app-text"
             }`}
           >
-            {isYoutube ? (
-              <Youtube className="w-6 h-6" />
-            ) : (
-              <Instagram className="w-6 h-6" />
-            )}
-          </div>
+            <Youtube className="w-3.5 h-3.5" />
+            <span>{t("downloader.youtubeTab")}</span>
+          </button>
 
-          <h1 className="text-xl font-extrabold text-app-text tracking-tight">
-            {isYoutube
-              ? t("downloader.youtubeTitle")
-              : t("downloader.instagramTitle")}
-          </h1>
-          <p className="mt-1 text-xs text-app-muted">
-            {t("downloader.subtitle")}
-          </p>
+          <button
+            type="button"
+            onClick={() => setSelectedPlatform("instagram")}
+            className={`h-8 px-3.5 rounded-lg text-xs font-bold flex items-center gap-2 transition-all ${
+              !isYoutube
+                ? "bg-app-accent text-[#090c05] shadow-sm"
+                : "text-app-muted hover:text-app-text"
+            }`}
+          >
+            <Instagram className="w-3.5 h-3.5" />
+            <span>{t("downloader.instagramTab")}</span>
+          </button>
+        </div>
 
-          <form onSubmit={handleStartImport} className="mt-6 space-y-3">
+        {/* Studio Media Extraction Card */}
+        <section className="p-5 rounded-2xl bg-app-card/55 border border-app-border space-y-4">
+          <form onSubmit={handleStartImport} className="space-y-3">
             <div className="p-1.5 rounded-xl bg-app-bg border border-app-border-strong flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5 focus-within:border-app-accent transition-colors">
               <div className="flex items-center flex-1 pl-3 gap-2">
                 <Link2 className="w-4 h-4 text-app-subtle shrink-0" />
@@ -499,7 +505,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
                 )}
               </div>
             )}
-        </div>
+        </section>
 
         {/* Active Queue */}
         {tasks.length > 0 && (

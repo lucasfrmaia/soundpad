@@ -38,6 +38,8 @@ interface AppAudioBridgeViewProps {
   onUpdateSettings: (next: AppSettings) => Promise<void>;
 }
 
+type BridgeFilterTab = "all" | "active_audio";
+
 function isVoiceCallApp(exeName: string): boolean {
   const lower = exeName.toLowerCase();
   return (
@@ -99,9 +101,11 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
   onUpdateSettings,
 }) => {
   const { t } = useI18n();
-  const { appCaptureStatus, setAppCaptureStatus, pushNotification } =
-    useSoundpadStore();
+  const appCaptureStatus = useSoundpadStore((s) => s.appCaptureStatus);
+  const setAppCaptureStatus = useSoundpadStore((s) => s.setAppCaptureStatus);
+  const pushNotification = useSoundpadStore((s) => s.pushNotification);
 
+  const [filterTab, setFilterTab] = useState<BridgeFilterTab>("all");
   const [apps, setApps] = useState<RunningAppInfo[]>([]);
   const [loadingApps, setLoadingApps] = useState(true);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
@@ -132,7 +136,6 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
 
   useEffect(() => {
     loadRunningApps();
-    // Auto-refresh running app list every 5s only while window is visible
     const listTimer = window.setInterval(() => {
       if (document.hidden) return;
       apiListRunningAudioApps()
@@ -191,7 +194,6 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
           message: t("bridge.stoppedMsg", { app: app.name }),
         });
       } else {
-        // Auto-activate VB-CABLE if detected and not currently selected as primary output
         if (
           !isVbCableActive &&
           vbStatus?.detected &&
@@ -249,14 +251,19 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
 
   const filteredApps = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return apps;
-    return apps.filter(
-      (a) =>
+    return apps.filter((a) => {
+      if (filterTab === "active_audio" && !a.has_active_audio) {
+        const isLive = appCaptureStatus.active && appCaptureStatus.pid === a.pid;
+        if (!isLive) return false;
+      }
+      if (!q) return true;
+      return (
         a.name.toLowerCase().includes(q) ||
         a.exe_name.toLowerCase().includes(q) ||
         a.window_title.toLowerCase().includes(q)
-    );
-  }, [apps, search]);
+      );
+    });
+  }, [apps, search, filterTab, appCaptureStatus.active, appCaptureStatus.pid]);
 
   const volPercent = Math.max(
     0,
@@ -269,40 +276,37 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
   );
 
   return (
-    <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-app-bg select-none">
-      {/* Header */}
-      <header className="px-6 pt-5 pb-4 border-b border-app-border shrink-0">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3.5">
+    <div className="flex-1 h-full overflow-y-auto px-6 py-6 bg-app-bg select-none">
+      <div className="max-w-3xl mx-auto space-y-5 pb-12">
+        {/* Clean Header (matches Settings & Guide) */}
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
             <div
-              className={`relative w-10 h-10 rounded-xl border flex items-center justify-center transition-all ${
+              className={`relative w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 transition-all ${
                 appCaptureStatus.active
-                  ? "bg-red-500/15 border-red-500/60 text-red-400 shadow-[0_0_20px_rgba(239,68,68,0.28)]"
+                  ? "bg-red-500/15 border-red-500/60 text-red-400"
                   : "bg-app-accent/12 border-app-accent/35 text-app-accent"
               }`}
             >
-              <Radio className="w-5 h-5" />
+              <Radio className="w-4 h-4" />
               {appCaptureStatus.active && (
-                <span className="absolute -top-1 -right-1 flex h-3 w-3">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-3 w-3 bg-red-500 border-2 border-app-bg" />
+                <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-85" />
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500 ring-2 ring-app-bg" />
                 </span>
               )}
             </div>
-
             <div>
-              <div className="flex items-center gap-2.5">
-                <h1 className="text-[16px] font-black tracking-[0.06em] text-app-text uppercase">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-lg font-extrabold text-app-text tracking-tight">
                   {t("bridge.title")}
                 </h1>
-                {appCaptureStatus.active ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-500/15 border border-red-500/50 text-[10px] font-bold uppercase tracking-wider text-red-400">
+                {appCaptureStatus.active && (
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-red-500/15 border border-red-500/45 text-[10px] font-bold text-red-400">
                     <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-                    {t("bridge.liveBadge", { app: appCaptureStatus.app_name || "" })}
-                  </span>
-                ) : (
-                  <span className="px-2.5 py-0.5 rounded-full bg-app-card border border-app-border text-[10px] font-semibold text-app-subtle uppercase tracking-wider">
-                    {t("bridge.inactiveBadge")}
+                    {t("bridge.liveBadge", {
+                      app: appCaptureStatus.app_name || "",
+                    })}
                   </span>
                 )}
               </div>
@@ -316,7 +320,7 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
             type="button"
             onClick={loadRunningApps}
             disabled={loadingApps}
-            className="h-9 px-3.5 rounded-xl bg-app-card hover:bg-app-hover border border-app-border text-xs font-semibold text-app-text flex items-center gap-2 transition-colors"
+            className="h-8 px-3 rounded-lg bg-app-card hover:bg-app-hover border border-app-border text-xs font-semibold text-app-text flex items-center gap-1.5 transition-colors"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 text-app-accent ${
@@ -325,52 +329,84 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
             />
             <span>{t("bridge.refresh")}</span>
           </button>
-        </div>
+        </header>
 
-        {/* Auto-disable safety info + Output status */}
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-          <div className="inline-flex items-center gap-2 text-app-subtle">
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                isVbCableActive
-                  ? "bg-app-accent shadow-lime-sm"
-                  : "bg-app-amber"
-              }`}
-            />
-            <span>{t("bridge.activeOutput", { device: outputDeviceName })}</span>
+        {/* Segmented Filter Tabs + Search Row */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex p-1 rounded-xl bg-app-card/80 border border-app-border gap-1">
+            {(
+              [
+                { id: "all", label: t("bridge.tabAll") },
+                { id: "active_audio", label: t("bridge.tabActive") },
+              ] as { id: BridgeFilterTab; label: string }[]
+            ).map((tab) => {
+              const active = filterTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilterTab(tab.id)}
+                  className={`h-8 px-3.5 rounded-lg text-xs font-bold transition-all ${
+                    active
+                      ? "bg-app-accent text-[#090c05] shadow-sm"
+                      : "text-app-muted hover:text-app-text"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
 
-          <div className="inline-flex items-center gap-1.5 text-app-muted bg-app-card border border-app-border px-2.5 py-1 rounded-lg">
+          <div className="relative flex-1 min-w-[200px] max-w-xs">
+            <Search className="w-3.5 h-3.5 text-app-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t("bridge.searchPlaceholder")}
+              className="w-full h-9 pl-9 pr-8 rounded-xl bg-app-inset border border-app-border focus:border-app-accent text-xs text-app-text placeholder:text-app-subtle focus:outline-none transition-colors"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-app-subtle hover:text-app-text"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Compact Status & Safety Notice */}
+        <div className="px-4 py-2.5 rounded-xl bg-app-card/55 border border-app-border flex flex-wrap items-center justify-between gap-2 text-[11px] text-app-muted">
+          <div className="inline-flex items-center gap-2 min-w-0">
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                isVbCableActive ? "bg-app-accent" : "bg-amber-400"
+              }`}
+            />
+            <span className="truncate">
+              {t("bridge.activeOutput", { device: outputDeviceName })}
+            </span>
+          </div>
+          <div className="inline-flex items-center gap-1.5 text-app-subtle shrink-0">
             <ShieldAlert className="w-3.5 h-3.5 text-app-accent shrink-0" />
             <span>{t("bridge.safetyNotice")}</span>
           </div>
         </div>
-      </header>
-
-      {/* Main Content */}
-      <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
-        {/* Informative notice when automatic duplicate-voice protection is active */}
-        {vbStatus?.windows_listen_conflict && (
-          <div className="px-4 py-3 rounded-2xl bg-app-accent/10 border border-app-accent/30 flex items-center gap-2.5 text-xs text-app-muted">
-            <ShieldAlert className="w-4 h-4 text-app-accent shrink-0" />
-            <span>
-              {t("bridge.winListenProtected", {
-                mic: vbStatus.windows_listen_mic_name || "Microfone",
-              })}
-            </span>
-          </div>
-        )}
 
         {/* Warning if VB-CABLE is not active */}
         {!isVbCableActive && (
           <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/35 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-start gap-3 flex-1 min-w-[240px]">
+            <div className="flex items-start gap-2.5 flex-1 min-w-[220px] text-xs">
               <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <div className="text-xs">
+              <div>
                 <div className="font-bold text-amber-200">
                   {t("bridge.vbWarningTitle")}
                 </div>
-                <p className="text-amber-200/80 mt-0.5 leading-relaxed">
+                <p className="text-amber-200/80 mt-0.5">
                   {t("bridge.vbWarningDesc")}
                 </p>
               </div>
@@ -384,7 +420,7 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
                     output_device_name: vbStatus.cable_input_device!.name,
                   })
                 }
-                className="h-9 px-4 rounded-xl bg-app-accent-bright text-[#090c05] font-extrabold text-xs shadow-lime shrink-0"
+                className="h-8 px-3.5 rounded-lg bg-app-accent-bright text-[#090c05] font-bold text-xs shrink-0"
               >
                 {t("bridge.activateVbNow")}
               </button>
@@ -392,17 +428,20 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
           </div>
         )}
 
-        {/* Active Live Broadcast Banner & Controls */}
+        {/* Active Live Broadcast Banner */}
         {appCaptureStatus.active && (
-          <div className="p-5 rounded-2xl bg-app-card border border-red-500/50 shadow-[0_0_28px_rgba(239,68,68,0.12)] space-y-4">
+          <section className="p-5 rounded-2xl bg-app-card border border-red-500/50 shadow-[0_0_24px_rgba(239,68,68,0.12)] space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="relative w-10 h-10 rounded-full bg-red-500/15 border border-red-500/50 flex items-center justify-center text-red-400">
-                  <Mic className="w-5 h-5" />
-                  <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
+                  <Mic className="w-4 h-4" />
+                  <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-80" />
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500" />
+                  </span>
                 </div>
                 <div>
-                  <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-red-400">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-red-400">
                     {t("bridge.liveBannerLabel")}
                   </div>
                   <div className="text-sm font-bold text-app-text">
@@ -414,15 +453,14 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
               <button
                 type="button"
                 onClick={handleStopNow}
-                className="h-9 px-4 rounded-xl bg-red-500 hover:bg-red-400 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-red-500/20"
+                className="h-8 px-3.5 rounded-lg bg-red-500 hover:bg-red-400 text-white font-bold text-xs flex items-center gap-1.5"
               >
                 <Square className="w-3 h-3 fill-current" />
                 <span>{t("bridge.stopNow")}</span>
               </button>
             </div>
 
-            {/* Live Signal Level Meter + Symmetric Volume Slider */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-app-border">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-app-border">
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-app-muted font-medium">
@@ -434,7 +472,7 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
                       : t("bridge.signalSilent")}
                   </span>
                 </div>
-                <div className="h-2.5 w-full rounded-full bg-app-inset border border-app-border overflow-hidden p-0.5">
+                <div className="h-2 w-full rounded-full bg-app-inset border border-app-border overflow-hidden p-0.5">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-app-accent via-app-accent-bright to-red-400 transition-all duration-75"
                     style={{ width: `${Math.max(2, peakPercent)}%` }}
@@ -452,90 +490,53 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
                     {volPercent}%
                   </span>
                 </div>
-                <div className="relative flex items-center">
-                  <span className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-[2px] h-2 rounded-full bg-white/15" />
-                  <input
-                    type="range"
-                    min={0}
-                    max={200}
-                    step={1}
-                    value={volPercent}
-                    onChange={(e) => handleVolumeChange(Number(e.target.value))}
-                    style={{ "--slider-pct": volTrackPct } as React.CSSProperties}
-                    className="soundpad-slider relative z-10 w-full"
-                    aria-label={t("bridge.appVolume")}
-                  />
-                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={200}
+                  step={1}
+                  value={volPercent}
+                  onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                  style={{ "--slider-pct": volTrackPct } as React.CSSProperties}
+                  className="soundpad-slider w-full"
+                  aria-label={t("bridge.appVolume")}
+                />
               </div>
             </div>
-          </div>
+          </section>
         )}
 
-        {/* Search & Count Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative flex-1 min-w-[220px] max-w-sm">
-            <Search className="w-3.5 h-3.5 text-app-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t("bridge.searchPlaceholder")}
-              className="w-full h-9 pl-9 pr-8 rounded-xl bg-app-inset border border-app-border focus:border-app-accent/60 text-xs text-app-text placeholder:text-app-subtle focus:outline-none transition-colors"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-app-subtle hover:text-app-text"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          <span className="text-xs text-app-subtle font-mono tabular-nums">
-            {!hasLoadedOnce
-              ? t("bridge.detecting")
-              : `${filteredApps.length} ${
-                  filteredApps.length === 1
-                    ? t("bridge.appSingular")
-                    : t("bridge.appPlural")
-                }`}
-          </span>
-        </div>
-
-        {/* Running Applications Grid / Smooth Initial Skeleton Loading */}
+        {/* Running Applications List */}
         {!hasLoadedOnce ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
-            {Array.from({ length: 6 }).map((_, idx) => (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {Array.from({ length: 4 }).map((_, idx) => (
               <div
                 key={idx}
-                className="p-4 rounded-2xl bg-app-card border border-app-border flex flex-col justify-between gap-4 animate-pulse"
+                className="p-4 rounded-2xl bg-app-card/55 border border-app-border animate-pulse space-y-3"
               >
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-app-hover shrink-0" />
-                  <div className="flex-1 space-y-2 pt-0.5">
-                    <div className="h-3.5 w-2/3 rounded-md bg-app-hover" />
-                    <div className="h-2.5 w-5/6 rounded-md bg-app-inset" />
-                    <div className="h-2 w-1/2 rounded-md bg-app-inset" />
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-app-hover shrink-0" />
+                  <div className="flex-1 space-y-1.5">
+                    <div className="h-3.5 w-1/2 rounded bg-app-hover" />
+                    <div className="h-2.5 w-3/4 rounded bg-app-inset" />
                   </div>
                 </div>
-                <div className="h-9 w-full rounded-xl bg-app-inset border border-app-border" />
+                <div className="h-8 w-full rounded-lg bg-app-inset" />
               </div>
             ))}
           </div>
         ) : filteredApps.length === 0 ? (
-          <div className="p-10 rounded-2xl bg-app-card border border-app-border text-center flex flex-col items-center">
-            <AppWindow className="w-9 h-9 text-app-subtle mb-3" />
-            <p className="text-sm font-bold text-app-text">
+          <div className="p-8 rounded-2xl bg-app-card/55 border border-app-border text-center flex flex-col items-center">
+            <AppWindow className="w-8 h-8 text-app-subtle mb-2.5" />
+            <p className="text-xs font-bold text-app-text">
               {t("bridge.emptyTitle")}
             </p>
-            <p className="text-xs text-app-muted mt-1">
+            <p className="text-[11px] text-app-muted mt-1">
               {t("bridge.emptyDesc")}
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {filteredApps.map((app) => {
               const Icon = getAppIcon(app.exe_name);
               const isVoiceApp = isVoiceCallApp(app.exe_name);
@@ -546,15 +547,15 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
               return (
                 <div
                   key={`${app.exe_name}-${app.pid}`}
-                  className={`p-4 rounded-2xl border transition-all flex flex-col justify-between gap-3.5 ${
+                  className={`p-4 rounded-2xl border transition-all flex flex-col justify-between gap-3 ${
                     isLive
-                      ? "bg-app-card border-red-500/60 shadow-[0_0_22px_rgba(239,68,68,0.14)]"
-                      : "bg-app-card border-app-border hover:border-app-border-strong hover:bg-app-hover/35"
+                      ? "bg-app-card border-red-500/60 shadow-[0_0_20px_rgba(239,68,68,0.12)]"
+                      : "bg-app-card/55 border-app-border hover:border-app-border-strong"
                   }`}
                 >
-                  <div className="flex items-start gap-3 min-w-0">
+                  <div className="flex items-center gap-3 min-w-0">
                     <div
-                      className={`relative w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                      className={`relative w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
                         isLive
                           ? "bg-red-500/15 border-red-500/50 text-red-400"
                           : app.has_active_audio
@@ -562,27 +563,30 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
                             : "bg-app-inset border-app-border text-app-muted"
                       }`}
                     >
-                      <Icon className="w-5 h-5" />
+                      <Icon className="w-4 h-4" />
                       {isLive && (
-                        <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse border-2 border-app-card" />
+                        <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-85" />
+                          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500 ring-2 ring-app-card" />
+                        </span>
                       )}
                     </div>
 
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-[13px] font-bold text-app-text truncate">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <h3 className="text-xs font-bold text-app-text truncate">
                           {app.name}
                         </h3>
                         {isVoiceApp && (
                           <span
                             title={t("bridge.voiceAppWarningHint")}
-                            className="px-1.5 py-[1px] rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[9px] font-bold uppercase tracking-wider shrink-0"
+                            className="px-1.5 py-[1px] rounded bg-amber-500/15 text-amber-300 text-[9px] font-bold shrink-0"
                           >
                             {t("bridge.voiceAppWarningTag")}
                           </span>
                         )}
                         {app.has_active_audio && !isLive && (
-                          <span className="px-1.5 py-[1px] rounded-md bg-app-accent/15 text-app-accent text-[9px] font-bold uppercase tracking-wider shrink-0">
+                          <span className="px-1.5 py-[1px] rounded bg-app-accent/15 text-app-accent text-[9px] font-bold shrink-0">
                             {t("bridge.activeAudioTag")}
                           </span>
                         )}
@@ -591,11 +595,8 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
                         title={app.window_title}
                         className="text-[11px] text-app-muted truncate mt-0.5"
                       >
-                        {app.window_title}
+                        {app.window_title || app.exe_name}
                       </p>
-                      <span className="text-[10px] font-mono text-app-subtle block mt-1">
-                        {app.exe_name} • PID {app.pid}
-                      </span>
                     </div>
                   </div>
 
@@ -603,9 +604,9 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
                     type="button"
                     disabled={isBusy}
                     onClick={() => handleToggleApp(app)}
-                    className={`w-full h-9 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all ${
+                    className={`w-full h-8 px-3 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
                       isLive
-                        ? "bg-red-500 hover:bg-red-400 text-white shadow-lg shadow-red-500/20"
+                        ? "bg-red-500 hover:bg-red-400 text-white"
                         : "bg-app-inset hover:bg-app-accent-bright hover:text-[#090c05] border border-app-border hover:border-app-accent-bright text-app-text"
                     }`}
                   >

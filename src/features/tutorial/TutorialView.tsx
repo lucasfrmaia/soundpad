@@ -91,6 +91,7 @@ export const TutorialView: React.FC = () => {
           t("tutorial.modeVbItem1"),
           t("tutorial.modeVbItem2"),
           t("tutorial.modeVbItem3"),
+          t("tutorial.modeVbItem4"),
         ]
       : [
           t("tutorial.modeApoItem1"),

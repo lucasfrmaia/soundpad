@@ -42,12 +42,15 @@
 ### Opção A — Modo VB-CABLE (`CABLE Input` → `CABLE Output`) — Recomendado p/ Máxima Compatibilidade
 
 1. Baixe e instale o driver gratuito **[VB-CABLE Virtual Audio Device](https://vb-audio.com/Cable/)** (reinicie o PC se o instalador pedir).
-2. Abra o **Vortex Soundpad** → **Configurações** → **Modo de Áudio & Integração com Microfone**:
-   - Selecione **VB-CABLE (Cabo Virtual)**.
-   - Confirme **`CABLE Input (VB-Audio Virtual Cable)`** como **Dispositivo de Saída Principal**.
-   - Ative **Mixar seu Microfone Físico no VB-CABLE** e escolha seu microfone real (para enviar sua voz + soundpad juntos).
-   - Ative **Monitoramento Local** e selecione seu fone de ouvido (para ouvir os sons sem eco da sua própria voz).
-3. No **Discord**, jogos ou gravadores, selecione **`CABLE Output (VB-Audio Virtual Cable)`** como **Dispositivo de Entrada**.
+2. **Encaminhe seu microfone principal no Windows:**
+   - Pressione `Win + R`, digite `mmsys.cpl` e dê Enter → abra a aba **Gravação**.
+   - Clique com o botão direito no seu **microfone principal** → **Propriedades** → aba **Escutar**.
+   - Marque **"Escutar o dispositivo"** e em **"Reproduzir neste dispositivo"** selecione **`CABLE Input (VB-Audio Virtual Cable)`** → clique em **Aplicar / OK**.
+3. Abra o **Vortex Soundpad** → **Configurações → Áudio & Microfone**:
+   - Selecione **Cabo Virtual (VB-CABLE)** e confirme **`CABLE Input (VB-Audio Virtual Cable)`** como saída.
+   - *(O Vortex detecta automaticamente que "Escutar o dispositivo" está ativo no Windows e pausa o repasse interno para que sua voz nunca saia duplicada).*
+   - Ative **Ouvir os sons no meu fone** e selecione seu fone de ouvido.
+4. No **Discord**, jogos ou gravadores, selecione **`CABLE Output (VB-Audio Virtual Cable)`** como **Dispositivo de Entrada**.
 
 ### Opção B — Modo Plug & Play (Capture APO — Sem Cabo Virtual)
 

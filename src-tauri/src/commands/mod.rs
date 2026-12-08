@@ -42,6 +42,15 @@ pub struct AppState {
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
+pub fn get_default_library_path() -> String {
+    let base = dirs::audio_dir()
+        .or_else(dirs::document_dir)
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| PathBuf::from("."));
+    normalize_path_string(&base.join("VortexSoundpad"))
+}
+
+#[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> AppResult<AppSettings> {
     state.db.load_settings()
 }

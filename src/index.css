@@ -261,6 +261,55 @@ input[type="range"].soundpad-slider::-moz-range-thumb {
   }
 }
 
+/* Startup Splash Screen Animations */
+@keyframes splash-eq {
+  0%, 100% {
+    transform: scaleY(0.32);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes splash-ring {
+  0%, 100% {
+    transform: scale(0.96);
+    opacity: 0.35;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.75;
+  }
+}
+
+@keyframes splash-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.splash-eq-bar {
+  animation: splash-eq 0.95s ease-in-out infinite;
+  transform-origin: center;
+}
+
+.splash-ring {
+  animation: splash-ring 2s ease-in-out infinite;
+}
+
+.splash-ring-delayed {
+  animation: splash-ring 2.4s ease-in-out 0.35s infinite;
+}
+
+.splash-progress-bar {
+  animation: splash-slide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

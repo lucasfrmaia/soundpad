@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { OnboardingModal } from "@/components/audio/OnboardingModal";
+import { StartupSplash } from "@/components/ui/StartupSplash";
 import { AppAudioBridgeView } from "@/features/bridge/AppAudioBridgeView";
 import { LibraryView } from "@/features/library/LibraryView";
 import { MediaDownloaderView } from "@/features/downloads/MediaDownloaderView";
@@ -24,6 +25,7 @@ import { resolveLocale, useI18n } from "@/i18n";
 import {
   apiCreateCollection,
   apiDeleteSoundPermanently,
+  apiGetDefaultLibraryPath,
   apiGetSettings,
   apiImportAudioFiles,
   apiImportBrowserFileObjects,
@@ -70,12 +72,12 @@ export const App: React.FC = () => {
   const dismissNotification = useSoundpadStore((s) => s.dismissNotification);
   const pushNotification = useSoundpadStore((s) => s.pushNotification);
 
-  const { data: settings } = useQuery({
+  const { data: settings, isLoading: isLoadingSettings } = useQuery({
     queryKey: ["settings"],
     queryFn: apiGetSettings,
   });
 
-  const { data: sounds = [] } = useQuery({
+  const { data: sounds = [], isLoading: isLoadingSounds } = useQuery({
     queryKey: ["sounds"],
     queryFn: apiListLibrarySounds,
   });
@@ -355,7 +357,7 @@ export const App: React.FC = () => {
 
   const handleSeedSamplePack = async () => {
     const folder =
-      settings?.library_path || "C:\\Users\\Public\\Music\\VortexSoundpad";
+      settings?.library_path || (await apiGetDefaultLibraryPath());
     await apiSeedStarterAudioPack(folder);
     queryClient.invalidateQueries({ queryKey: ["sounds"] });
     pushNotification({
@@ -366,7 +368,7 @@ export const App: React.FC = () => {
 
   const effectiveSettings: AppSettings = settings || {
     theme: "dark",
-    library_path: "C:\\Users\\Public\\Music\\VortexSoundpad",
+    library_path: null,
     start_with_windows: false,
     minimize_to_tray: false,
     language: "pt-BR",
@@ -453,6 +455,7 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-shell h-screen w-screen flex flex-col bg-app-bg text-app-text overflow-hidden">
+      <StartupSplash ready={!isLoadingSettings && !isLoadingSounds} />
       <input
         ref={fileInputRef}
         type="file"
