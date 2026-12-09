@@ -184,7 +184,7 @@ impl AudioEngine {
 
                     let prim_name = cfg.primary_device;
                     let mon_name = cfg.monitor_device;
-                    let mon_enabled = cfg.enable_monitoring;
+                    let _mon_enabled = cfg.enable_monitoring;
                     let mic_name = cfg.input_mic_device;
                     let mic_enabled = cfg.enable_mic_passthrough;
 
@@ -192,12 +192,11 @@ impl AudioEngine {
                         Ok((prim_dev, resolved_name)) => {
                             let is_vb_cable = is_vb_cable_device_name(&resolved_name);
 
-                            // Only allocate monitor queue if a distinct monitor device actually exists
-                            let mon_target = if mon_enabled {
-                                find_monitor_output_device(mon_name.as_deref(), &resolved_name)
-                            } else {
-                                None
-                            };
+                            // Always open a distinct local headphone monitor stream when available
+                            // so Waveform Editor previews can play exclusively on headphones
+                            // even when Soundpad local monitoring is turned off!
+                            let mon_target =
+                                find_monitor_output_device(mon_name.as_deref(), &resolved_name);
 
                             // Only enable live physical mic passthrough when routing into VB-CABLE
                             // AND Windows "Listen to this device" is NOT already forwarding a mic
@@ -246,6 +245,8 @@ impl AudioEngine {
                                 &prim_dev,
                                 mixer_thread.clone(),
                                 mon_q,
+                                monitor_enabled_thread.clone(),
+                                monitor_gain_thread.clone(),
                                 mic_q,
                                 mic_gain_thread.clone(),
                                 app_q,
@@ -462,7 +463,9 @@ impl AudioEngine {
         Ok(status)
     }
 
-    pub fn play_raw_samples(
+    /// Plays raw stereo samples exclusively to local headphones/speakers (`monitor_only = true`),
+    /// NEVER routing to CABLE Input or the Capture APO microphone bus (used for Waveform Editor preview).
+    pub fn play_monitor_only_samples(
         &self,
         sound_id: &str,
         stereo_samples: Arc<Vec<f32>>,
@@ -471,7 +474,7 @@ impl AudioEngine {
         speed_ratio: f32,
     ) -> PlaybackVoiceStatus {
         let voice_id = uuid::Uuid::new_v4().to_string();
-        let voice = ActiveVoice::new(
+        let mut voice = ActiveVoice::new(
             voice_id,
             sound_id.to_string(),
             stereo_samples,
@@ -479,6 +482,7 @@ impl AudioEngine {
             volume_gain,
             speed_ratio,
         );
+        voice.monitor_only = true;
         let status = voice.status();
         self.mixer.lock().add_voice(voice);
         let _ = self.cmd_tx.send(OutputThreadCommand::NotifyActivity);
@@ -571,6 +575,12 @@ impl AudioEngine {
             *prev_guard = next_cfg.clone();
             drop(prev_guard);
             let _ = self.cmd_tx.send(OutputThreadCommand::Reconfigure(next_cfg));
+        } else {
+            drop(prev_guard);
+            // Proactively re-verify Windows "Escutar o dispositivo" guard in VB-CABLE mode
+            if settings.routing_mode == AudioRoutingMode::VbCable {
+                self.sync_windows_listen_guard();
+            }
         }
     }
 

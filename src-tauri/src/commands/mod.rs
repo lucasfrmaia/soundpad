@@ -751,8 +751,14 @@ pub async fn preview_editor_timeline(
             start_frame.unwrap_or(0),
         )?;
         engine.stop_all();
-        let status =
-            engine.play_raw_samples(&format!("editor_preview_{sound_id}"), buffer, engine_sr, 1.0, 1.0);
+        // Play editor preview exclusively on local headphones — NEVER through the microphone!
+        let status = engine.play_monitor_only_samples(
+            &format!("editor_preview_{sound_id}"),
+            buffer,
+            engine_sr,
+            1.0,
+            1.0,
+        );
         Ok(status)
     })
     .await

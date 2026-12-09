@@ -164,8 +164,9 @@ pub fn find_headphone_output_device(device_name: Option<&str>) -> AppResult<(Dev
 }
 
 /// Renders one block in Capture APO Plug-and-Play mode:
-/// - Pushes Soundpad + App Mic audio into Global\VortexSoundpadApoBusV1 (injected into real physical mic!)
-/// - Writes ONLY Soundpad audio scaled by `monitor_gain` to local headphones (or silence if monitoring off).
+/// - Pushes ONLY Soundpad + App Mic audio into Global\VortexSoundpadApoBusV1 (injected into real physical mic!)
+/// - Writes Soundpad audio (scaled by `monitor_gain` when monitoring is enabled) + monitor-only Editor previews
+///   to local headphones (`headphone_buf`). Editor previews NEVER enter `apo_buf`!
 #[inline]
 fn render_apo_block(
     frames: usize,
@@ -177,18 +178,23 @@ fn render_apo_block(
     app_gain_bits: &Arc<AtomicU32>,
     apo_writer: &mut ApoSharedBusWriter,
     silent_tail_frames: &mut usize,
-    soundpad_buf: &mut Vec<f32>,
+    headphone_buf: &mut Vec<f32>,
     apo_buf: &mut Vec<f32>,
 ) {
-    soundpad_buf.resize(frames * 2, 0.0);
-    soundpad_buf.fill(0.0);
+    headphone_buf.resize(frames * 2, 0.0);
+    headphone_buf.fill(0.0);
+    apo_buf.resize(frames * 2, 0.0);
+    apo_buf.fill(0.0);
+
+    let effective_mon_gain = if monitor_enabled.load(Ordering::Relaxed) {
+        f32::from_bits(monitor_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 2.0)
+    } else {
+        0.0
+    };
 
     if let Some(mut m) = mixer.try_lock() {
-        m.render_stereo_block(soundpad_buf);
+        m.render_dual_stereo_block(apo_buf, headphone_buf, effective_mon_gain);
     }
-
-    apo_buf.clear();
-    apo_buf.extend_from_slice(soundpad_buf);
 
     // Mix live captured App Mic audio (e.g. Opera/Spotify) into APO bus ONLY (never into headphones!)
     if let Some(ref aq) = app_queue {
@@ -226,25 +232,6 @@ fn render_apo_block(
         apo_writer.push_stereo_block(apo_buf, sample_rate);
     } else {
         apo_writer.set_idle();
-    }
-
-    // Apply local headphone monitoring toggle & independent monitor volume (Soundpad audio only)
-    if !monitor_enabled.load(Ordering::Relaxed) {
-        soundpad_buf.fill(0.0);
-    } else {
-        let gain = f32::from_bits(monitor_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 2.0);
-        if gain <= 0.001 {
-            soundpad_buf.fill(0.0);
-        } else if (gain - 1.0).abs() > 0.001 {
-            for s in soundpad_buf.iter_mut() {
-                let scaled = *s * gain;
-                *s = if scaled.abs() > 0.95 {
-                    scaled.tanh()
-                } else {
-                    scaled
-                };
-            }
-        }
     }
 }
 
@@ -406,29 +393,41 @@ pub fn build_apo_host_stream(
     Ok((stream, sample_rate))
 }
 
-/// Renders one block from Soundpad mixer, pushes clean soundpad audio to `monitor_queue` (if any),
-/// then mixes live physical microphone passthrough (`mic_queue`) and captured application audio
-/// (`app_capture_queue`) into `stereo_buf` (ONLY for primary VB-CABLE output — never sent to headphones!).
+/// Renders one block from Soundpad mixer:
+/// - `stereo_buf` (going to primary VB-CABLE Input) gets ONLY Soundpad audio + mic passthrough + App Mic.
+/// - `monitor_queue` (going to local headphones) gets Soundpad audio (scaled by `monitor_gain` when enabled)
+///   + monitor-only Waveform Editor previews (at 100%, NEVER sent to VB-CABLE!).
 #[inline]
 fn render_primary_block(
     frames: usize,
     sample_rate: u32,
     mixer: &Arc<Mutex<AudioMixer>>,
     monitor_queue: &Option<Arc<Mutex<VecDeque<f32>>>>,
+    monitor_enabled: &Arc<AtomicBool>,
+    monitor_gain_bits: &Arc<AtomicU32>,
     mic_queue: &Option<Arc<Mutex<VecDeque<f32>>>>,
     mic_gain_bits: &Arc<AtomicU32>,
     app_queue: &Option<Arc<Mutex<VecDeque<f32>>>>,
     app_gain_bits: &Arc<AtomicU32>,
     stereo_buf: &mut Vec<f32>,
+    monitor_buf: &mut Vec<f32>,
 ) {
     stereo_buf.resize(frames * 2, 0.0);
     stereo_buf.fill(0.0);
+    monitor_buf.resize(frames * 2, 0.0);
+    monitor_buf.fill(0.0);
+
+    let effective_mon_gain = if monitor_enabled.load(Ordering::Relaxed) {
+        f32::from_bits(monitor_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 2.0)
+    } else {
+        0.0
+    };
 
     if let Some(mut m) = mixer.try_lock() {
-        m.render_stereo_block(stereo_buf);
+        m.render_dual_stereo_block(stereo_buf, monitor_buf, effective_mon_gain);
     }
 
-    // Send ONLY soundpad audio to local headphone monitor (prevents self-voice echo and app double-audio!)
+    // Send ONLY soundpad (when monitoring on) + editor previews to local headphone monitor
     if let Some(ref mq) = monitor_queue {
         if let Some(mut q) = mq.try_lock() {
             let max_monitor_samples = ((sample_rate as usize) / 4).max(2048) * 2; // ~250ms cap
@@ -437,7 +436,7 @@ fn render_primary_block(
                 let drain_even = excess - (excess % 2);
                 q.drain(..drain_even);
             }
-            q.extend(stereo_buf.iter().copied());
+            q.extend(monitor_buf.iter().copied());
         }
     }
 
@@ -485,6 +484,8 @@ pub fn build_primary_stream(
     device: &Device,
     mixer: Arc<Mutex<AudioMixer>>,
     monitor_queue: Option<Arc<Mutex<VecDeque<f32>>>>,
+    monitor_enabled: Arc<AtomicBool>,
+    monitor_gain_bits: Arc<AtomicU32>,
     mic_queue: Option<Arc<Mutex<VecDeque<f32>>>>,
     mic_gain_bits: Arc<AtomicU32>,
     app_queue: Option<Arc<Mutex<VecDeque<f32>>>>,
@@ -506,6 +507,7 @@ pub fn build_primary_stream(
     let stream = match sample_format {
         SampleFormat::F32 => {
             let mut stereo_buf = Vec::<f32>::with_capacity(4096);
+            let mut monitor_buf = Vec::<f32>::with_capacity(4096);
             device
                 .build_output_stream(
                     &config,
@@ -516,11 +518,14 @@ pub fn build_primary_stream(
                             sample_rate,
                             &mixer,
                             &monitor_queue,
+                            &monitor_enabled,
+                            &monitor_gain_bits,
                             &mic_queue,
                             &mic_gain_bits,
                             &app_queue,
                             &app_gain_bits,
                             &mut stereo_buf,
+                            &mut monitor_buf,
                         );
                         write_stereo_to_device_channels_f32(&stereo_buf, data, channels);
                     },
@@ -531,6 +536,7 @@ pub fn build_primary_stream(
         }
         SampleFormat::I16 => {
             let mut stereo_buf = Vec::<f32>::with_capacity(4096);
+            let mut monitor_buf = Vec::<f32>::with_capacity(4096);
             device
                 .build_output_stream(
                     &config,
@@ -541,11 +547,14 @@ pub fn build_primary_stream(
                             sample_rate,
                             &mixer,
                             &monitor_queue,
+                            &monitor_enabled,
+                            &monitor_gain_bits,
                             &mic_queue,
                             &mic_gain_bits,
                             &app_queue,
                             &app_gain_bits,
                             &mut stereo_buf,
+                            &mut monitor_buf,
                         );
                         write_stereo_to_device_channels_i16(&stereo_buf, data, channels);
                     },
@@ -556,6 +565,7 @@ pub fn build_primary_stream(
         }
         SampleFormat::I32 => {
             let mut stereo_buf = Vec::<f32>::with_capacity(4096);
+            let mut monitor_buf = Vec::<f32>::with_capacity(4096);
             device
                 .build_output_stream(
                     &config,
@@ -566,11 +576,14 @@ pub fn build_primary_stream(
                             sample_rate,
                             &mixer,
                             &monitor_queue,
+                            &monitor_enabled,
+                            &monitor_gain_bits,
                             &mic_queue,
                             &mic_gain_bits,
                             &app_queue,
                             &app_gain_bits,
                             &mut stereo_buf,
+                            &mut monitor_buf,
                         );
                         write_stereo_to_device_channels_i32(&stereo_buf, data, channels);
                     },
@@ -581,6 +594,7 @@ pub fn build_primary_stream(
         }
         SampleFormat::U16 => {
             let mut stereo_buf = Vec::<f32>::with_capacity(4096);
+            let mut monitor_buf = Vec::<f32>::with_capacity(4096);
             device
                 .build_output_stream(
                     &config,
@@ -591,11 +605,14 @@ pub fn build_primary_stream(
                             sample_rate,
                             &mixer,
                             &monitor_queue,
+                            &monitor_enabled,
+                            &monitor_gain_bits,
                             &mic_queue,
                             &mic_gain_bits,
                             &app_queue,
                             &app_gain_bits,
                             &mut stereo_buf,
+                            &mut monitor_buf,
                         );
                         write_stereo_to_device_channels_u16(&stereo_buf, data, channels);
                     },
@@ -666,20 +683,7 @@ fn pull_resampled_stereo(
     }
 
     drop(q);
-
-    let gain = f32::from_bits(monitor_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 2.0);
-    if gain <= 0.001 {
-        out_stereo.fill(0.0);
-    } else if (gain - 1.0).abs() > 0.001 {
-        for s in out_stereo.iter_mut() {
-            let scaled = *s * gain;
-            *s = if scaled.abs() > 0.95 {
-                scaled.tanh()
-            } else {
-                scaled
-            };
-        }
-    }
+    let _ = monitor_gain_bits;
 }
 
 pub fn build_monitor_stream(

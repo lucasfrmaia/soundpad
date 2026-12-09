@@ -30,6 +30,8 @@ pub struct ActiveVoice {
     pub target_gain: f32,
     pub speed_ratio: f32,
     pub is_paused: bool,
+    /// When true (e.g. Waveform Editor preview), audio plays ONLY on local headphones — NEVER on microphone/VB-CABLE/APO!
+    pub monitor_only: bool,
     /// When Some(remaining_frames), applies a short 8ms fade-out before termination to prevent clicks
     pub fade_out_remaining: Option<usize>,
     pub fade_out_total: usize,
@@ -74,6 +76,7 @@ impl ActiveVoice {
             target_gain: clamped_gain,
             speed_ratio: clamped_speed,
             is_paused: false,
+            monitor_only: false,
             fade_out_remaining: None,
             fade_out_total: fade_frames,
             finished: false,

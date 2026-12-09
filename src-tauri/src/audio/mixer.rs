@@ -127,7 +127,92 @@ impl AudioMixer {
         !self.voices.is_empty()
     }
 
+    /// Renders `frames` stereo frames into `mic_out` (normal Soundpad audio only)
+    /// and `monitor_out` (normal Soundpad audio scaled by `soundpad_monitor_gain` + monitor-only previews at 100%).
+    /// Monitor-only voices (like Waveform Editor preview) NEVER leak into `mic_out`.
+    pub fn render_dual_stereo_block(
+        &mut self,
+        mic_out: &mut [f32],
+        monitor_out: &mut [f32],
+        soundpad_monitor_gain: f32,
+    ) {
+        mic_out.fill(0.0);
+        monitor_out.fill(0.0);
+
+        let active_mic_count = self
+            .voices
+            .iter()
+            .filter(|v| !v.finished && !v.is_paused && !v.monitor_only)
+            .count();
+        let active_mon_only_count = self
+            .voices
+            .iter()
+            .filter(|v| !v.finished && !v.is_paused && v.monitor_only)
+            .count();
+
+        if active_mic_count == 0 && active_mon_only_count == 0 {
+            self.cleanup_finished();
+            return;
+        }
+
+        let frames = (mic_out.len() / 2).min(monitor_out.len() / 2);
+        let mon_gain = soundpad_monitor_gain.clamp(0.0, 2.0);
+        let total_mon_voices = (if mon_gain > 0.001 { active_mic_count } else { 0 })
+            + active_mon_only_count;
+
+        for f in 0..frames {
+            let mut mic_l = 0.0f32;
+            let mut mic_r = 0.0f32;
+            let mut prev_l = 0.0f32;
+            let mut prev_r = 0.0f32;
+
+            for voice in &mut self.voices {
+                if let Some((l, r)) = voice.next_stereo_frame() {
+                    if voice.monitor_only {
+                        prev_l += l;
+                        prev_r += r;
+                    } else {
+                        mic_l += l;
+                        mic_r += r;
+                    }
+                }
+            }
+
+            if active_mic_count > 0 {
+                let master_l = mic_l * self.master_volume;
+                let master_r = mic_r * self.master_volume;
+                let out_mic_l =
+                    apply_clipping_protection(master_l, active_mic_count, &self.clipping_policy);
+                let out_mic_r =
+                    apply_clipping_protection(master_r, active_mic_count, &self.clipping_policy);
+                mic_out[f * 2] = out_mic_l;
+                mic_out[f * 2 + 1] = out_mic_r;
+
+                if mon_gain > 0.001 {
+                    prev_l += out_mic_l * mon_gain;
+                    prev_r += out_mic_r * mon_gain;
+                }
+            }
+
+            if total_mon_voices > 0 {
+                monitor_out[f * 2] = apply_clipping_protection(
+                    prev_l,
+                    total_mon_voices.max(1),
+                    &self.clipping_policy,
+                );
+                monitor_out[f * 2 + 1] = apply_clipping_protection(
+                    prev_r,
+                    total_mon_voices.max(1),
+                    &self.clipping_policy,
+                );
+            }
+        }
+
+        self.cleanup_finished();
+    }
+
     /// Renders `frames` stereo frames into `out_stereo` (length = frames * 2)
+    #[allow(dead_code)]
     pub fn render_stereo_block(&mut self, out_stereo: &mut [f32]) {
         out_stereo.fill(0.0);
 
