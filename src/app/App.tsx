@@ -37,6 +37,7 @@ import {
   apiRenameSoundItem,
   apiSaveCustomSoundOrder,
   apiSeedStarterAudioPack,
+  apiSetSoundHotkey,
   apiStopAllSounds,
   apiStopAppAudioCapture,
   apiStopSound,
@@ -48,6 +49,7 @@ import {
 } from "@/services/soundpadApi";
 import { useSoundpadStore } from "@/stores/useSoundpadStore";
 import { AppSettings, SoundRecord } from "@/types/soundpad";
+import { formatHotkeyCompact } from "@/utils/hotkey";
 
 export const App: React.FC = () => {
   const queryClient = useQueryClient();
@@ -259,6 +261,19 @@ export const App: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ["sounds"] });
     },
     [queryClient]
+  );
+
+  const handleSetSoundHotkey = useCallback(
+    async (soundId: string, hotkey: string | null) => {
+      await apiSetSoundHotkey(soundId, hotkey);
+      await queryClient.invalidateQueries({ queryKey: ["sounds"] });
+      pushNotification({
+        type: hotkey ? "success" : "info",
+        title: hotkey ? t("toast.hotkeyUpdated") : t("toast.hotkeyRemoved"),
+        message: hotkey ? formatHotkeyCompact(hotkey) : undefined,
+      });
+    },
+    [pushNotification, queryClient, t]
   );
 
   const handleChangeGainAndSpeed = useCallback(
@@ -577,7 +592,7 @@ export const App: React.FC = () => {
               <Square className="w-2.5 h-2.5 fill-current" />
               <span>{t("app.stopAll", { count: activeVoiceCount })}</span>
               <kbd className="hidden sm:inline px-1 py-[1px] rounded bg-black/30 text-[9px] font-mono text-red-300">
-                {effectiveSettings.stop_all_hotkey}
+                {formatHotkeyCompact(effectiveSettings.stop_all_hotkey)}
               </kbd>
             </button>
           )}
@@ -627,7 +642,9 @@ export const App: React.FC = () => {
           ) : activeTab === "settings" ? (
             <SettingsView
               settings={effectiveSettings}
+              sounds={sounds}
               onUpdateSettings={handleUpdateSettings}
+              onSetSoundHotkey={handleSetSoundHotkey}
               onLibraryFolderChanged={() => {
                 queryClient.invalidateQueries({ queryKey: ["sounds"] });
               }}
@@ -638,9 +655,11 @@ export const App: React.FC = () => {
               collections={collections}
               outputDeviceName={outputLabel}
               isVbCableActive={isVbCable}
+              stopAllHotkey={effectiveSettings.stop_all_hotkey}
               onPlayToggle={handlePlayToggle}
               onStopSound={handleStopSound}
               onToggleFavorite={handleToggleFavorite}
+              onSetSoundHotkey={handleSetSoundHotkey}
               onChangeGainAndSpeed={handleChangeGainAndSpeed}
               onRenameSound={handleRenameSound}
               onRemoveFromLibrary={handleRemoveFromLibrary}

@@ -391,6 +391,26 @@ impl Database {
         self.get_sound(id)
     }
 
+    pub fn set_sound_hotkey(&self, id: &str, hotkey: Option<&str>) -> AppResult<SoundRecord> {
+        {
+            let conn = self.conn.lock();
+            let now = Utc::now().to_rfc3339();
+            if let Some(combo) = hotkey {
+                // Ensure no other sound keeps the same hotkey (case-insensitive)
+                conn.execute(
+                    "UPDATE sounds SET hotkey = NULL, updated_at = ?1
+                     WHERE id != ?2 AND hotkey IS NOT NULL AND LOWER(hotkey) = LOWER(?3)",
+                    params![now, id, combo],
+                )?;
+            }
+            conn.execute(
+                "UPDATE sounds SET hotkey = ?1, updated_at = ?2 WHERE id = ?3",
+                params![hotkey, now, id],
+            )?;
+        }
+        self.get_sound(id)
+    }
+
     pub fn update_sound_params(
         &self,
         id: &str,

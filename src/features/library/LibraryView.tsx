@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { RenameSoundModal } from "@/components/audio/RenameSoundModal";
 import { SoundCard } from "@/components/audio/SoundCard";
+import { SoundHotkeyModal } from "@/components/audio/SoundHotkeyModal";
 import { SoundInfoModal } from "@/components/audio/SoundInfoModal";
 import { LibraryHeader } from "@/components/layout/LibraryHeader";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -36,9 +37,11 @@ interface LibraryViewProps {
   collections: CollectionRecord[];
   outputDeviceName: string;
   isVbCableActive: boolean;
+  stopAllHotkey: string;
   onPlayToggle: (sound: SoundRecord) => void;
   onStopSound: (soundId: string) => void;
   onToggleFavorite: (sound: SoundRecord) => void;
+  onSetSoundHotkey: (soundId: string, hotkey: string | null) => Promise<void>;
   onChangeGainAndSpeed: (
     soundId: string,
     gain?: number,
@@ -60,9 +63,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   collections,
   outputDeviceName,
   isVbCableActive,
+  stopAllHotkey,
   onPlayToggle,
   onStopSound,
   onToggleFavorite,
+  onSetSoundHotkey,
   onChangeGainAndSpeed,
   onRenameSound,
   onRemoveFromLibrary,
@@ -93,6 +98,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [soundPendingDelete, setSoundPendingDelete] =
     useState<SoundRecord | null>(null);
   const [soundPendingRename, setSoundPendingRename] =
+    useState<SoundRecord | null>(null);
+  const [soundPendingHotkey, setSoundPendingHotkey] =
     useState<SoundRecord | null>(null);
   const [soundPendingInfo, setSoundPendingInfo] =
     useState<SoundRecord | null>(null);
@@ -309,6 +316,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     onToggleExpandControls={toggleCardControls}
                     onChangeGainAndSpeed={onChangeGainAndSpeed}
                     onEditInWaveform={openInEditor}
+                    onRequestHotkey={setSoundPendingHotkey}
                     onRequestRename={setSoundPendingRename}
                     onShowInfo={setSoundPendingInfo}
                     onRemoveFromLibrary={handleRemoveSoundCard}
@@ -353,6 +361,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         sound={soundPendingRename}
         onConfirm={onRenameSound}
         onCancel={() => setSoundPendingRename(null)}
+      />
+
+      <SoundHotkeyModal
+        sound={soundPendingHotkey}
+        allSounds={sounds}
+        stopAllHotkey={stopAllHotkey}
+        onSave={onSetSoundHotkey}
+        onClose={() => setSoundPendingHotkey(null)}
       />
 
       <SoundInfoModal

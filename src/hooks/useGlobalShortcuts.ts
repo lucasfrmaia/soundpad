@@ -8,7 +8,12 @@ import {
   isTauriRuntime,
 } from "@/services/soundpadApi";
 import { useSoundpadStore } from "@/stores/useSoundpadStore";
-import { AppSettings, SoundRecord } from "@/types/soundpad";
+import {
+  AppSettings,
+  PlaybackVoiceStatus,
+  SoundRecord,
+} from "@/types/soundpad";
+import { matchesKeyboardEventCombo } from "@/utils/hotkey";
 
 export function useEngineSyncAndShortcuts(
   settings: AppSettings | undefined,
@@ -109,47 +114,51 @@ export function useEngineSyncAndShortcuts(
     settings?.persist_individual_speed,
   ]);
 
-  // Listen to Tauri file-watcher events ("library:updated")
+  // Listen to Tauri backend events: file-watcher updates + OS-level global hotkeys + tray actions
   useEffect(() => {
     if (!isTauriRuntime()) return;
-    let unlistenFn: (() => void) | null = null;
+    let active = true;
+    const unlisteners: Array<() => void> = [];
 
     import("@tauri-apps/api/event")
-      .then(({ listen }) =>
-        listen("library:updated", () => {
+      .then(async ({ listen }) => {
+        const u1 = await listen("library:updated", () => {
           queryClient.invalidateQueries({ queryKey: ["sounds"] });
-        })
-      )
-      .then((unlisten) => {
-        unlistenFn = unlisten;
+        });
+        const u2 = await listen<PlaybackVoiceStatus>(
+          "playback:hotkey-triggered",
+          (event) => {
+            if (event.payload) {
+              upsertActiveVoice(event.payload);
+            }
+            queryClient.invalidateQueries({ queryKey: ["sounds"] });
+          }
+        );
+        const u3 = await listen<string>("playback:stopped-all", () => {
+          clearActiveVoices();
+          queryClient.invalidateQueries({ queryKey: ["sounds"] });
+        });
+        if (!active) {
+          u1();
+          u2();
+          u3();
+        } else {
+          unlisteners.push(u1, u2, u3);
+        }
       })
       .catch(() => {});
 
     return () => {
-      if (unlistenFn) unlistenFn();
+      active = false;
+      unlisteners.forEach((fn) => fn());
     };
-  }, [queryClient]);
+  }, [queryClient, upsertActiveVoice, clearActiveVoices]);
 
-  // In-window hotkey listener
+  // In-window hotkey listener (ONLY used when running in browser dev preview outside Tauri,
+  // since in Tauri desktop all hotkeys are handled natively at the OS level by Rust.)
   useEffect(() => {
+    if (isTauriRuntime()) return;
     const stopAllCombo = settings?.stop_all_hotkey || "Alt+Shift+S";
-
-    const matchesCombo = (e: KeyboardEvent, combo: string): boolean => {
-      const parts = combo.toLowerCase().split("+").map((p) => p.trim());
-      const needCtrl = parts.includes("ctrl") || parts.includes("control");
-      const needAlt = parts.includes("alt");
-      const needShift = parts.includes("shift");
-      const keyPart = parts.find(
-        (p) => !["ctrl", "control", "alt", "shift"].includes(p)
-      );
-      if (!keyPart) return false;
-      return (
-        e.ctrlKey === needCtrl &&
-        e.altKey === needAlt &&
-        e.shiftKey === needShift &&
-        e.key.toLowerCase() === keyPart
-      );
-    };
 
     const onKeyDown = async (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -162,7 +171,7 @@ export function useEngineSyncAndShortcuts(
         return;
       }
 
-      if (matchesCombo(e, stopAllCombo)) {
+      if (matchesKeyboardEventCombo(e, stopAllCombo)) {
         e.preventDefault();
         await apiStopAllSounds();
         clearActiveVoices();
@@ -176,7 +185,7 @@ export function useEngineSyncAndShortcuts(
       }
 
       for (const s of sounds) {
-        if (s.hotkey && matchesCombo(e, s.hotkey)) {
+        if (s.hotkey && matchesKeyboardEventCombo(e, s.hotkey)) {
           e.preventDefault();
           const status = await apiPlaySound(s.id);
           upsertActiveVoice(status);

@@ -18,6 +18,7 @@ import {
   Info,
   FolderPlus,
   Clock,
+  Keyboard,
 } from "lucide-react";
 import { useI18n } from "@/i18n";
 import {
@@ -27,6 +28,7 @@ import {
   ViewMode,
 } from "@/types/soundpad";
 import { formatDuration } from "@/utils/format";
+import { formatHotkeyCompact } from "@/utils/hotkey";
 
 interface SoundCardProps {
   index: number;
@@ -48,6 +50,7 @@ interface SoundCardProps {
     speed?: number
   ) => void;
   onEditInWaveform: (soundId: string) => void;
+  onRequestHotkey: (sound: SoundRecord) => void;
   onRequestRename: (sound: SoundRecord) => void;
   onShowInfo: (sound: SoundRecord) => void;
   onRemoveFromLibrary: (sound: SoundRecord) => void;
@@ -87,6 +90,7 @@ export const SoundCard: React.FC<SoundCardProps> = React.memo(({
   onToggleExpandControls,
   onChangeGainAndSpeed,
   onEditInWaveform,
+  onRequestHotkey,
   onRequestRename,
   onShowInfo,
   onRemoveFromLibrary,
@@ -321,6 +325,26 @@ export const SoundCard: React.FC<SoundCardProps> = React.memo(({
                 <Star className="w-3 h-3 text-app-accent fill-current shrink-0" />
               )}
 
+              {sound.hotkey && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRequestHotkey(sound);
+                  }}
+                  title={t("card.hotkeyTooltip", {
+                    hotkey: formatHotkeyCompact(sound.hotkey),
+                  })}
+                  className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded-md bg-app-accent/12 hover:bg-app-accent/20 border border-app-accent/35 text-[10px] font-mono font-bold text-app-accent transition-colors max-w-[120px] truncate"
+                >
+                  <Keyboard className="w-2.5 h-2.5 shrink-0" />
+                  <span className="truncate">
+                    {formatHotkeyCompact(sound.hotkey)}
+                  </span>
+                </button>
+              )}
+
               {viewMode === "list" && (
                 <span className="px-1.5 py-[1px] rounded bg-app-inset border border-app-border text-[9px] uppercase text-app-subtle">
                   {sound.format}
@@ -515,6 +539,24 @@ export const SoundCard: React.FC<SoundCardProps> = React.memo(({
         >
           <AudioWaveform className="w-3.5 h-3.5 text-app-accent" />
           <span>{t("card.menu.editAudio")}</span>
+        </button>
+
+        <button
+          role="menuitem"
+          onClick={() => {
+            setMenuOpen(false);
+            onRequestHotkey(sound);
+          }}
+          className="w-full px-3 py-2 flex items-center gap-2.5 text-app-text hover:bg-app-hover"
+        >
+          <Keyboard className="w-3.5 h-3.5 text-app-accent" />
+          <span className="truncate">
+            {sound.hotkey
+              ? t("card.menu.changeHotkey", {
+                  hotkey: formatHotkeyCompact(sound.hotkey),
+                })
+              : t("card.menu.setHotkey")}
+          </span>
         </button>
 
         <button

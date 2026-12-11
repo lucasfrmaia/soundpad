@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -24,6 +25,7 @@ use crate::editor::{
     EditorWaveformPayload, TimelineClip,
 };
 use crate::errors::{AppError, AppResult};
+use crate::hotkeys;
 use crate::library::{
     change_library_folder, copy_files_into_library, delete_sound_file_to_trash,
     normalize_path_string, sanitize_filename, scan_and_reconcile_directory, LibraryWatcher,
@@ -35,6 +37,9 @@ pub struct AppState {
     pub engine: Arc<AudioEngine>,
     pub watcher: Arc<LibraryWatcher>,
     pub downloads: Arc<DownloadManager>,
+    pub minimize_to_tray: Arc<AtomicBool>,
+    pub hotkeys_suspended: Arc<AtomicBool>,
+    pub is_quitting: Arc<AtomicBool>,
 }
 
 // ---------------------------------------------------------------------------
@@ -56,13 +61,38 @@ pub fn get_settings(state: State<'_, AppState>) -> AppResult<AppSettings> {
 }
 
 #[tauri::command]
-pub fn update_settings(
+pub async fn update_settings(
+    app: AppHandle,
     state: State<'_, AppState>,
     settings: AppSettings,
 ) -> AppResult<AppSettings> {
-    state.db.save_settings(&settings)?;
-    state.engine.apply_settings(&settings);
-    Ok(settings)
+    let db = state.db.clone();
+    let engine = state.engine.clone();
+    let minimize_flag = state.minimize_to_tray.clone();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let prev = db.load_settings().unwrap_or_default();
+        let stop_changed = !prev
+            .stop_all_hotkey
+            .trim()
+            .eq_ignore_ascii_case(settings.stop_all_hotkey.trim());
+
+        if stop_changed && !settings.stop_all_hotkey.trim().is_empty() {
+            hotkeys::validate_and_sync_shortcut(&app, settings.stop_all_hotkey.trim())?;
+        }
+
+        db.save_settings(&settings)?;
+        minimize_flag.store(settings.minimize_to_tray, Ordering::Relaxed);
+        engine.apply_settings(&settings);
+
+        if stop_changed {
+            let _ = hotkeys::sync_global_shortcuts(&app);
+        }
+
+        Ok(settings)
+    })
+    .await
+    .map_err(|e| AppError::Io(format!("Falha ao salvar configurações: {e}")))?
 }
 
 #[tauri::command]
@@ -156,6 +186,51 @@ pub fn toggle_favorite(
 }
 
 #[tauri::command]
+pub async fn set_sound_hotkey(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    sound_id: String,
+    hotkey: Option<String>,
+) -> AppResult<SoundRecord> {
+    let db = state.db.clone();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let normalized = hotkey
+            .map(|h| h.trim().to_string())
+            .filter(|h| !h.is_empty());
+
+        if let Some(ref combo) = normalized {
+            hotkeys::parse_shortcut(combo)?;
+
+            let settings = db.load_settings().unwrap_or_default();
+            if !settings.stop_all_hotkey.trim().is_empty()
+                && combo.eq_ignore_ascii_case(settings.stop_all_hotkey.trim())
+            {
+                return Err(AppError::Validation(format!(
+                    "O atalho \"{combo}\" já está em uso pela ação \"Parar tudo\". Escolha outra combinação."
+                )));
+            }
+
+            // Probe OS registration before persisting
+            hotkeys::validate_and_sync_shortcut(&app, combo)?;
+        }
+
+        let updated = db.set_sound_hotkey(&sound_id, normalized.as_deref())?;
+        let _ = hotkeys::sync_global_shortcuts(&app);
+        Ok(updated)
+    })
+    .await
+    .map_err(|e| AppError::Io(format!("Falha ao atualizar atalho do áudio: {e}")))?
+}
+
+#[tauri::command]
+pub async fn set_hotkeys_suspended(app: AppHandle, suspended: bool) -> AppResult<()> {
+    tauri::async_runtime::spawn_blocking(move || hotkeys::set_hotkeys_suspended(&app, suspended))
+        .await
+        .map_err(|e| AppError::Io(format!("Falha ao pausar/retomar atalhos globais: {e}")))?
+}
+
+#[tauri::command]
 pub async fn update_sound_gain_and_speed(
     state: State<'_, AppState>,
     sound_id: String,
@@ -224,15 +299,31 @@ pub fn rename_sound_item(
 }
 
 #[tauri::command]
-pub fn remove_sound_reference(state: State<'_, AppState>, sound_id: String) -> AppResult<()> {
+pub fn remove_sound_reference(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    sound_id: String,
+) -> AppResult<()> {
     state.engine.stop_sound(&sound_id);
-    state.db.remove_sound_from_library(&sound_id)
+    state.db.remove_sound_from_library(&sound_id)?;
+    std::thread::spawn(move || {
+        let _ = hotkeys::sync_global_shortcuts(&app);
+    });
+    Ok(())
 }
 
 #[tauri::command]
-pub fn delete_sound_permanently(state: State<'_, AppState>, sound_id: String) -> AppResult<()> {
+pub fn delete_sound_permanently(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    sound_id: String,
+) -> AppResult<()> {
     state.engine.stop_sound(&sound_id);
-    delete_sound_file_to_trash(&state.db, &sound_id)
+    delete_sound_file_to_trash(&state.db, &sound_id)?;
+    std::thread::spawn(move || {
+        let _ = hotkeys::sync_global_shortcuts(&app);
+    });
+    Ok(())
 }
 
 #[tauri::command]
@@ -559,19 +650,36 @@ fn build_live_badged_icon(base: &tauri::image::Image<'_>) -> tauri::image::Image
 }
 
 pub fn update_app_capture_window_indicator(app: &AppHandle, active_app_name: Option<&str>) {
-    let Some(win) = app.get_webview_window("main") else {
-        return;
-    };
+    let tray = app.tray_by_id("main-tray");
     if let Some(name) = active_app_name {
-        let _ = win.set_title(&format!("● [MIC AO VIVO: {}] — SOUNDPAD", name));
-        if let Some(default_icon) = app.default_window_icon() {
-            let badged = build_live_badged_icon(default_icon);
-            let _ = win.set_icon(badged);
+        if let Some(win) = app.get_webview_window("main") {
+            let _ = win.set_title(&format!("● [MIC AO VIVO: {}] — SOUNDPAD", name));
+            if let Some(default_icon) = app.default_window_icon() {
+                let badged = build_live_badged_icon(default_icon);
+                let _ = win.set_icon(badged);
+            }
+        }
+        if let Some(tray) = tray {
+            let _ = tray.set_tooltip(Some(&format!(
+                "Vortex Soundpad — AO VIVO: {}",
+                name
+            )));
+            if let Some(default_icon) = app.default_window_icon() {
+                let _ = tray.set_icon(Some(build_live_badged_icon(default_icon)));
+            }
         }
     } else {
-        let _ = win.set_title("Vortex Soundpad — Desktop Audio Studio");
-        if let Some(default_icon) = app.default_window_icon() {
-            let _ = win.set_icon(default_icon.clone().to_owned());
+        if let Some(win) = app.get_webview_window("main") {
+            let _ = win.set_title("Vortex Soundpad — Desktop Audio Studio");
+            if let Some(default_icon) = app.default_window_icon() {
+                let _ = win.set_icon(default_icon.clone().to_owned());
+            }
+        }
+        if let Some(tray) = tray {
+            let _ = tray.set_tooltip(Some("Vortex Soundpad"));
+            if let Some(default_icon) = app.default_window_icon() {
+                let _ = tray.set_icon(Some(default_icon.clone().to_owned()));
+            }
         }
     }
 }

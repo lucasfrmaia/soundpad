@@ -21,7 +21,10 @@ import {
   Activity,
   RotateCcw,
   Settings2,
+  Minimize2,
+  X,
 } from "lucide-react";
+import { SoundHotkeyModal } from "@/components/audio/SoundHotkeyModal";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useI18n } from "@/i18n";
 import {
@@ -32,6 +35,7 @@ import {
   apiInstallCaptureApo,
   apiProbeCaptureApo,
   apiSelectOrChangeLibraryFolder,
+  apiSetHotkeysSuspended,
   apiUninstallCaptureApo,
   isTauriRuntime,
 } from "@/services/soundpadApi";
@@ -43,13 +47,20 @@ import {
   AudioDeviceInfo,
   AudioRoutingMode,
   ClippingPolicy,
+  SoundRecord,
   ThemeMode,
   VbCableStatus,
 } from "@/types/soundpad";
+import {
+  captureHotkeyFromEvent,
+  formatHotkeyCompact,
+} from "@/utils/hotkey";
 
 interface SettingsViewProps {
   settings: AppSettings;
-  onUpdateSettings: (next: AppSettings) => void;
+  sounds: SoundRecord[];
+  onUpdateSettings: (next: AppSettings) => Promise<void> | void;
+  onSetSoundHotkey: (soundId: string, hotkey: string | null) => Promise<void>;
   onLibraryFolderChanged: () => void;
 }
 
@@ -80,7 +91,9 @@ const ToggleSwitch: React.FC<{
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
+  sounds,
   onUpdateSettings,
+  onSetSoundHotkey,
   onLibraryFolderChanged,
 }) => {
   const { t, locale, supportedLocales } = useI18n();
@@ -101,6 +114,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     string | null
   >(null);
   const [isRecordingHotkey, setIsRecordingHotkey] = useState(false);
+  const [editingSoundHotkey, setEditingSoundHotkey] =
+    useState<SoundRecord | null>(null);
 
   const pushNotification = useSoundpadStore((s) => s.pushNotification);
 
@@ -225,29 +240,50 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   useEffect(() => {
     if (!isRecordingHotkey) return;
+    apiSetHotkeysSuspended(true).catch(() => {});
+
     const onKeyDown = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
 
-      const mods: string[] = [];
-      if (e.ctrlKey) mods.push("Ctrl");
-      if (e.altKey) mods.push("Alt");
-      if (e.shiftKey) mods.push("Shift");
-      const keyName = e.key.length === 1 ? e.key.toUpperCase() : e.key;
-      const combo = [...mods, keyName].join("+");
+      const res = captureHotkeyFromEvent(e);
+      if (res.status === "ignore") return;
+      if (res.status === "cancel") {
+        setIsRecordingHotkey(false);
+        return;
+      }
+      if (res.status === "needs_modifier" || res.status === "unsupported") {
+        pushNotification({
+          type: "info",
+          title: t("settings.hotkeyNeedsModifier"),
+        });
+        return;
+      }
 
-      onUpdateSettings({ ...settings, stop_all_hotkey: combo });
+      const combo = res.combo;
       setIsRecordingHotkey(false);
-      pushNotification({
-        type: "success",
-        title: t("settings.hotkeySaved"),
-        message: combo,
-      });
+      Promise.resolve(onUpdateSettings({ ...settings, stop_all_hotkey: combo }))
+        .then(() => {
+          pushNotification({
+            type: "success",
+            title: t("settings.hotkeySaved"),
+            message: formatHotkeyCompact(combo),
+          });
+        })
+        .catch((err) => {
+          pushNotification({
+            type: "error",
+            title: t("settings.hotkeyError"),
+            message: err instanceof Error ? err.message : String(err),
+          });
+        });
     };
 
     window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      apiSetHotkeysSuspended(false).catch(() => {});
+    };
   }, [isRecordingHotkey, settings, onUpdateSettings, pushNotification, t]);
 
   const handleBrowseFolder = async () => {
@@ -1146,32 +1182,98 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </section>
 
             {/* Stop-All Hotkey */}
-            <section className="p-5 rounded-2xl bg-app-card/55 border border-app-border flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <Keyboard className="w-4 h-4 text-app-accent shrink-0" />
-                <div>
-                  <div className="text-xs font-semibold text-app-text">
-                    {t("settings.hotkeyTitle")}
-                  </div>
-                  <div className="text-[11px] text-app-muted">
-                    {t("settings.hotkeyDesc")}
+            <section className="p-5 rounded-2xl bg-app-card/55 border border-app-border space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <Keyboard className="w-4 h-4 text-app-accent shrink-0" />
+                  <div>
+                    <div className="text-xs font-semibold text-app-text">
+                      {t("settings.hotkeyTitle")}
+                    </div>
+                    <div className="text-[11px] text-app-muted">
+                      {t("settings.hotkeyDesc")}
+                    </div>
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsRecordingHotkey((v) => !v)}
+                  className={`h-8 px-4 rounded-lg font-mono text-xs font-bold border transition-all ${
+                    isRecordingHotkey
+                      ? "bg-app-accent text-black border-app-accent animate-pulse"
+                      : "bg-app-inset hover:bg-app-hover text-app-text border-app-border-strong"
+                  }`}
+                >
+                  {isRecordingHotkey
+                    ? t("settings.pressKeys")
+                    : formatHotkeyCompact(settings.stop_all_hotkey)}
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setIsRecordingHotkey((v) => !v)}
-                className={`h-8 px-4 rounded-lg font-mono text-xs font-bold border transition-all ${
-                  isRecordingHotkey
-                    ? "bg-app-accent text-black border-app-accent animate-pulse"
-                    : "bg-app-inset hover:bg-app-hover text-app-text border-app-border-strong"
-                }`}
-              >
-                {isRecordingHotkey
-                  ? t("settings.pressKeys")
-                  : settings.stop_all_hotkey}
-              </button>
+              {/* Per-Sound Hotkeys Overview */}
+              <div className="pt-4 border-t border-app-border space-y-2.5">
+                <div>
+                  <div className="text-xs font-semibold text-app-text">
+                    {t("settings.soundHotkeysTitle")}
+                  </div>
+                  <div className="text-[11px] text-app-muted">
+                    {t("settings.soundHotkeysDesc")}
+                  </div>
+                </div>
+
+                {sounds.filter((s) => Boolean(s.hotkey)).length === 0 ? (
+                  <p className="text-[11px] text-app-subtle bg-app-inset border border-app-border rounded-xl px-3.5 py-2.5">
+                    {t("settings.soundHotkeysEmpty")}
+                  </p>
+                ) : (
+                  <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                    {sounds
+                      .filter((s) => Boolean(s.hotkey))
+                      .map((s) => (
+                        <div
+                          key={s.id}
+                          className="px-3 py-2 rounded-xl bg-app-inset border border-app-border flex items-center justify-between gap-3"
+                        >
+                          <span className="text-xs font-semibold text-app-text truncate">
+                            {s.title}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setEditingSoundHotkey(s)}
+                              className="h-6 px-2.5 rounded-md bg-app-accent/14 hover:bg-app-accent/22 border border-app-accent/35 text-[11px] font-mono font-bold text-app-accent transition-colors"
+                            >
+                              {formatHotkeyCompact(s.hotkey!)}
+                            </button>
+                            <button
+                              type="button"
+                              title={t("settings.soundHotkeysRemoveTooltip")}
+                              aria-label={t(
+                                "settings.soundHotkeysRemoveTooltip"
+                              )}
+                              onClick={() => {
+                                onSetSoundHotkey(s.id, null).catch((err) => {
+                                  pushNotification({
+                                    type: "error",
+                                    title: t("toast.hotkeyError"),
+                                    message:
+                                      err instanceof Error
+                                        ? err.message
+                                        : String(err),
+                                  });
+                                });
+                              }}
+                              className="w-6 h-6 rounded-md flex items-center justify-center text-app-subtle hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </div>
             </section>
           </div>
         )}
@@ -1268,6 +1370,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
+            {/* Minimize to System Tray on Close */}
+            <div className="pt-4 border-t border-app-border flex items-center justify-between gap-4">
+              <div className="flex items-start gap-2.5">
+                <Minimize2 className="w-4 h-4 text-app-accent shrink-0 mt-0.5" />
+                <div>
+                  <div className="text-xs font-semibold text-app-text">
+                    {t("settings.minimizeToTrayTitle")}
+                  </div>
+                  <div className="text-[11px] text-app-muted mt-0.5 leading-snug">
+                    {t("settings.minimizeToTrayDesc")}
+                  </div>
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={Boolean(settings.minimize_to_tray)}
+                ariaLabel={t("settings.minimizeToTrayTitle")}
+                onChange={() =>
+                  onUpdateSettings({
+                    ...settings,
+                    minimize_to_tray: !settings.minimize_to_tray,
+                  })
+                }
+              />
+            </div>
+
             {/* Audio Library Folder */}
             <div className="pt-4 border-t border-app-border space-y-2">
               <div>
@@ -1307,6 +1434,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </section>
         )}
       </div>
+
+      <SoundHotkeyModal
+        sound={editingSoundHotkey}
+        allSounds={sounds}
+        stopAllHotkey={settings.stop_all_hotkey}
+        onSave={onSetSoundHotkey}
+        onClose={() => setEditingSoundHotkey(null)}
+      />
 
       <ConfirmDialog
         open={Boolean(pendingFolderMigration)}

@@ -951,6 +951,37 @@ export async function apiToggleFavorite(
   return sounds[idx];
 }
 
+export async function apiSetSoundHotkey(
+  soundId: string,
+  hotkey: string | null
+): Promise<SoundRecord> {
+  if (isTauriRuntime()) {
+    return invoke<SoundRecord>("set_sound_hotkey", { soundId, hotkey });
+  }
+  const normalized = hotkey?.trim() || null;
+  const sounds = localRuntime.getSounds();
+  const idx = sounds.findIndex((s) => s.id === soundId);
+  if (idx < 0) throw new Error("Áudio não encontrado.");
+  if (normalized) {
+    const lower = normalized.toLowerCase();
+    for (const s of sounds) {
+      if (s.id !== soundId && s.hotkey?.toLowerCase() === lower) {
+        s.hotkey = null;
+      }
+    }
+  }
+  sounds[idx].hotkey = normalized;
+  sounds[idx].updated_at = new Date().toISOString();
+  localRuntime.saveSounds(sounds);
+  return sounds[idx];
+}
+
+export async function apiSetHotkeysSuspended(suspended: boolean): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke("set_hotkeys_suspended", { suspended });
+  }
+}
+
 export async function apiUpdateSoundGainAndSpeed(
   soundId: string,
   volumeGain?: number,

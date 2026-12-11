@@ -13,6 +13,7 @@ import {
   Play,
   Folder,
   Calendar,
+  Keyboard,
 } from "lucide-react";
 import { useI18n } from "@/i18n";
 import { CollectionRecord, SoundRecord } from "@/types/soundpad";
@@ -22,6 +23,7 @@ import {
   formatGainPercent,
   formatSpeedRatio,
 } from "@/utils/format";
+import { formatHotkeyCompact } from "@/utils/hotkey";
 
 interface SoundInfoModalProps {
   sound: SoundRecord | null;
@@ -256,6 +258,22 @@ export const SoundInfoModal: React.FC<SoundInfoModalProps> = ({
           </div>
 
           {/* Collections & Dates */}
+          <div className="p-3 rounded-xl bg-app-inset border border-app-border flex items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-app-subtle">
+              <Keyboard className="w-3.5 h-3.5 text-app-accent" />
+              <span>{t("info.hotkey")}</span>
+            </div>
+            {sound.hotkey ? (
+              <kbd className="px-2 py-0.5 rounded-md bg-app-accent/14 border border-app-accent/35 text-xs font-mono font-bold text-app-accent">
+                {formatHotkeyCompact(sound.hotkey)}
+              </kbd>
+            ) : (
+              <span className="text-[11px] text-app-muted">
+                {t("info.noHotkey")}
+              </span>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="p-3 rounded-xl bg-app-inset border border-app-border">
               <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-app-subtle">
