@@ -167,7 +167,9 @@ impl Database {
 
         if let Some(json_str) = raw {
             let mut parsed: AppSettings = serde_json::from_str(&json_str).unwrap_or_default();
-            parsed.master_volume = parsed.master_volume.clamp(0.0, 2.0);
+            parsed.master_volume = parsed.master_volume.clamp(0.0, 1.0);
+            parsed.mic_volume = parsed.mic_volume.clamp(0.0, 1.0);
+            parsed.monitor_volume = parsed.monitor_volume.clamp(0.0, 1.0);
             Ok(parsed)
         } else {
             let defaults = AppSettings::default();
@@ -216,8 +218,8 @@ impl Database {
                 channels: row.get(8)?,
                 file_size_bytes: row.get::<_, i64>(9)? as u64,
                 is_favorite: row.get::<_, i32>(10)? != 0,
-                volume_gain: row.get::<_, f32>(11)?.clamp(0.0, 2.0),
-                speed_ratio: row.get::<_, f32>(12)?.clamp(0.5, 2.0),
+                volume_gain: row.get::<_, f32>(11)?.clamp(0.0, 1.0),
+                speed_ratio: row.get::<_, f32>(12)?.clamp(0.10, 2.0),
                 play_count: row.get(13)?,
                 custom_order: row.get(14)?,
                 hotkey: row.get(15)?,
@@ -257,8 +259,8 @@ impl Database {
                     channels: row.get(8)?,
                     file_size_bytes: row.get::<_, i64>(9)? as u64,
                     is_favorite: row.get::<_, i32>(10)? != 0,
-                    volume_gain: row.get::<_, f32>(11)?.clamp(0.0, 2.0),
-                    speed_ratio: row.get::<_, f32>(12)?.clamp(0.5, 2.0),
+                    volume_gain: row.get::<_, f32>(11)?.clamp(0.0, 1.0),
+                    speed_ratio: row.get::<_, f32>(12)?.clamp(0.10, 2.0),
                     play_count: row.get(13)?,
                     custom_order: row.get(14)?,
                     hotkey: row.get(15)?,
@@ -421,14 +423,14 @@ impl Database {
             let conn = self.conn.lock();
             let now = Utc::now().to_rfc3339();
             if let Some(vol) = volume_gain {
-                let clamped = vol.clamp(0.0, 2.0);
+                let clamped = vol.clamp(0.0, 1.0);
                 conn.execute(
                     "UPDATE sounds SET volume_gain = ?1, updated_at = ?2 WHERE id = ?3",
                     params![clamped, now, id],
                 )?;
             }
             if let Some(spd) = speed_ratio {
-                let clamped = spd.clamp(0.50, 2.00);
+                let clamped = spd.clamp(0.10, 2.00);
                 conn.execute(
                     "UPDATE sounds SET speed_ratio = ?1, updated_at = ?2 WHERE id = ?3",
                     params![clamped, now, id],

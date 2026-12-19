@@ -55,7 +55,7 @@ impl AppAudioCapture {
     }
 
     pub fn set_volume(&self, volume: f32) {
-        let clamped = volume.clamp(0.0, 2.0);
+        let clamped = volume.clamp(0.0, 1.0);
         self.gain_bits.store(clamped.to_bits(), Ordering::Relaxed);
     }
 

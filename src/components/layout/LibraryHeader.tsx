@@ -99,7 +99,7 @@ export const LibraryHeader: React.FC<LibraryHeaderProps> = ({
   const isDefaultBoard = activeTab === "all_sounds";
 
   return (
-    <header className="px-6 pt-5 pb-3 shrink-0 select-none">
+    <header className="px-6 pt-5 pb-3 shrink-0">
       {/* Main Toolbar Row */}
       <div className="flex flex-wrap items-center gap-2.5">
         {/* Title + Count Pill */}

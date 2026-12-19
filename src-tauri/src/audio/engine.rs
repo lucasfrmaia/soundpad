@@ -79,7 +79,7 @@ impl AudioEngine {
         let mixer = Arc::new(Mutex::new(AudioMixer::new()));
         {
             let mut m = mixer.lock();
-            m.master_volume = initial_settings.master_volume.clamp(0.0, 2.0);
+            m.master_volume = initial_settings.master_volume.clamp(0.0, 1.0);
             m.allow_concurrent = initial_settings.allow_concurrent_playback;
             m.max_voices = initial_settings.max_concurrent_voices.max(1);
             m.clipping_policy = initial_settings.clipping_policy.clone();
@@ -95,10 +95,10 @@ impl AudioEngine {
         let sample_rate = Arc::new(Mutex::new(48000u32));
         let active_device_label = Arc::new(Mutex::new("Inicializando áudio...".to_string()));
         let mic_gain_bits = Arc::new(AtomicU32::new(
-            initial_settings.mic_volume.clamp(0.0, 2.0).to_bits(),
+            initial_settings.mic_volume.clamp(0.0, 1.0).to_bits(),
         ));
         let monitor_gain_bits = Arc::new(AtomicU32::new(
-            initial_settings.monitor_volume.clamp(0.0, 2.0).to_bits(),
+            initial_settings.monitor_volume.clamp(0.0, 1.0).to_bits(),
         ));
         let monitor_gain_thread = monitor_gain_bits.clone();
         let monitor_enabled_atomic = Arc::new(AtomicBool::new(
@@ -546,17 +546,17 @@ impl AudioEngine {
     pub fn apply_settings(&self, settings: &AppSettings) {
         {
             let mut m = self.mixer.lock();
-            m.master_volume = settings.master_volume.clamp(0.0, 2.0);
+            m.master_volume = settings.master_volume.clamp(0.0, 1.0);
             m.allow_concurrent = settings.allow_concurrent_playback;
             m.max_voices = settings.max_concurrent_voices.max(1);
             m.clipping_policy = settings.clipping_policy.clone();
         }
         self.mic_gain_bits.store(
-            settings.mic_volume.clamp(0.0, 2.0).to_bits(),
+            settings.mic_volume.clamp(0.0, 1.0).to_bits(),
             Ordering::Relaxed,
         );
         self.monitor_gain_bits.store(
-            settings.monitor_volume.clamp(0.0, 2.0).to_bits(),
+            settings.monitor_volume.clamp(0.0, 1.0).to_bits(),
             Ordering::Relaxed,
         );
         self.monitor_enabled_atomic

@@ -216,7 +216,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
       <div className="flex-1 overflow-y-auto px-6 pb-8 pt-1">
         {displayedSounds.length === 0 ? (
-          <div className="h-full min-h-[340px] flex flex-col items-center justify-center text-center max-w-md mx-auto select-none">
+          <div className="h-full min-h-[340px] flex flex-col items-center justify-center text-center max-w-md mx-auto">
             {searchQuery ? (
               <div className="p-8 rounded-2xl bg-app-card border border-app-border w-full flex flex-col items-center">
                 <SearchX className="w-8 h-8 text-app-accent mb-3" />

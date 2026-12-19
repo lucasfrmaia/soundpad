@@ -6,6 +6,7 @@ use cpal::{Device, SampleFormat, Stream, StreamConfig};
 use parking_lot::Mutex;
 
 use crate::audio::apo_bridge::ApoSharedBusWriter;
+use crate::audio::effects::{perceptual_volume_gain, SOUNDPAD_MIC_HEADROOM};
 use crate::audio::mixer::AudioMixer;
 use crate::devices::is_vb_cable_device_name;
 use crate::errors::{AppError, AppResult};
@@ -187,7 +188,7 @@ fn render_apo_block(
     apo_buf.fill(0.0);
 
     let effective_mon_gain = if monitor_enabled.load(Ordering::Relaxed) {
-        f32::from_bits(monitor_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 2.0)
+        f32::from_bits(monitor_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 1.0)
     } else {
         0.0
     };
@@ -198,8 +199,9 @@ fn render_apo_block(
 
     // Mix live captured App Mic audio (e.g. Opera/Spotify) into APO bus ONLY (never into headphones!)
     if let Some(ref aq) = app_queue {
-        let app_gain = f32::from_bits(app_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 2.0);
-        if app_gain > 0.001 {
+        let app_level = f32::from_bits(app_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 1.0);
+        let app_gain = perceptual_volume_gain(app_level) * SOUNDPAD_MIC_HEADROOM;
+        if app_gain > 0.0001 {
             if let Some(mut q) = aq.try_lock() {
                 for f in 0..frames {
                     let al = q.pop_front().unwrap_or(0.0) * app_gain;
@@ -418,7 +420,7 @@ fn render_primary_block(
     monitor_buf.fill(0.0);
 
     let effective_mon_gain = if monitor_enabled.load(Ordering::Relaxed) {
-        f32::from_bits(monitor_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 2.0)
+        f32::from_bits(monitor_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 1.0)
     } else {
         0.0
     };
@@ -442,8 +444,9 @@ fn render_primary_block(
 
     // Mix live physical microphone passthrough into primary output (VB-CABLE Input -> CABLE Output mic)
     if let Some(ref mic_q) = mic_queue {
-        let mic_gain = f32::from_bits(mic_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 2.0);
-        if mic_gain > 0.001 {
+        let mic_level = f32::from_bits(mic_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 1.0);
+        let mic_gain = perceptual_volume_gain(mic_level);
+        if mic_gain > 0.0001 {
             if let Some(mut q) = mic_q.try_lock() {
                 for f in 0..frames {
                     let ml = q.pop_front().unwrap_or(0.0) * mic_gain;
@@ -458,8 +461,9 @@ fn render_primary_block(
 
     // Mix live captured application audio (e.g., Chrome/Spotify) into primary VB-CABLE output ONLY
     if let Some(ref aq) = app_queue {
-        let app_gain = f32::from_bits(app_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 2.0);
-        if app_gain > 0.001 {
+        let app_level = f32::from_bits(app_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 1.0);
+        let app_gain = perceptual_volume_gain(app_level) * SOUNDPAD_MIC_HEADROOM;
+        if app_gain > 0.0001 {
             if let Some(mut q) = aq.try_lock() {
                 for f in 0..frames {
                     let al = q.pop_front().unwrap_or(0.0) * app_gain;

@@ -260,7 +260,7 @@ export const MediaDownloaderView: React.FC<MediaDownloaderViewProps> = ({
   const isYoutube = selectedPlatform === "youtube";
 
   return (
-    <div className="flex-1 h-full overflow-y-auto px-6 py-8 flex flex-col items-center bg-app-bg select-none">
+    <div className="flex-1 h-full overflow-y-auto px-6 py-8 flex flex-col items-center bg-app-bg">
       {/* Segmented Platform Switcher */}
       <div className="inline-flex items-center p-1 rounded-xl bg-app-card border border-app-border mb-8">
         <button

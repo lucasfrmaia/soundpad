@@ -36,13 +36,14 @@ export function wsolaTimeStretchMonoOrStereo(
   sampleRate: number,
   speedRatio: number
 ): Float32Array {
-  const speed = Math.max(0.5, Math.min(2.0, speedRatio));
+  const speed = Math.max(0.1, Math.min(2.0, speedRatio));
   if (Math.abs(speed - 1.0) < 0.005 || inputChannel.length < 512) {
     return inputChannel.slice();
   }
 
   const inFrames = inputChannel.length;
-  const outFrames = Math.max(1, Math.round(inFrames / speed));
+  const maxOutFrames = Math.max(8000, sampleRate) * 300;
+  const outFrames = Math.min(maxOutFrames, Math.max(1, Math.round(inFrames / speed)));
   const winFrames = Math.max(128, Math.floor((sampleRate * 20) / 1000) & ~1);
   const halfWin = winFrames >> 1;
   const searchTolerance = Math.max(32, Math.floor((sampleRate * 8) / 1000));

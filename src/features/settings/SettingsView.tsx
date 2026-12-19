@@ -23,6 +23,7 @@ import {
   Settings2,
   Minimize2,
   X,
+  Info,
 } from "lucide-react";
 import { SoundHotkeyModal } from "@/components/audio/SoundHotkeyModal";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -116,6 +117,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [isRecordingHotkey, setIsRecordingHotkey] = useState(false);
   const [editingSoundHotkey, setEditingSoundHotkey] =
     useState<SoundRecord | null>(null);
+  const [showClippingInfo, setShowClippingInfo] = useState(false);
 
   const pushNotification = useSoundpadStore((s) => s.pushNotification);
 
@@ -333,18 +335,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
-  const masterVolPct = Math.round(Math.min(2, settings.master_volume) * 100);
+  const masterVolPct = Math.round(
+    Math.max(0, Math.min(1, settings.master_volume)) * 100
+  );
   const micVolPct = Math.round(
-    Math.min(2, settings.mic_volume ?? 1.0) * 100
+    Math.max(0, Math.min(1, settings.mic_volume ?? 1.0)) * 100
   );
   const monitorVolPct = Math.round(
-    Math.min(2, settings.monitor_volume ?? 1.0) * 100
+    Math.max(0, Math.min(1, settings.monitor_volume ?? 1.0)) * 100
   );
 
   const monitorDevices = devices.filter((d) => !d.is_vb_cable);
 
   return (
-    <div className="flex-1 h-full overflow-y-auto px-6 py-6 bg-app-bg select-none">
+    <div className="flex-1 h-full overflow-y-auto px-6 py-6 bg-app-bg">
       <div className="max-w-3xl mx-auto space-y-5 pb-12">
         {/* Clean Header */}
         <header className="flex flex-wrap items-center justify-between gap-3">
@@ -805,12 +809,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             className="soundpad-slider"
                             style={
                               {
-                                "--slider-pct": `${(micVolPct / 200) * 100}%`,
+                                "--slider-pct": `${micVolPct}%`,
                               } as React.CSSProperties
                             }
                             type="range"
                             min={0}
-                            max={200}
+                            max={100}
                             step={1}
                             value={micVolPct}
                             onChange={(e) =>
@@ -854,12 +858,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="soundpad-slider"
                   style={
                     {
-                      "--slider-pct": `${(masterVolPct / 200) * 100}%`,
+                      "--slider-pct": `${masterVolPct}%`,
                     } as React.CSSProperties
                   }
                   type="range"
                   min={0}
-                  max={200}
+                  max={100}
                   step={1}
                   value={masterVolPct}
                   onChange={(e) =>
@@ -944,12 +948,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         className="soundpad-slider"
                         style={
                           {
-                            "--slider-pct": `${(monitorVolPct / 200) * 100}%`,
+                            "--slider-pct": `${monitorVolPct}%`,
                           } as React.CSSProperties
                         }
                         type="range"
                         min={0}
-                        max={200}
+                        max={100}
                         step={1}
                         value={monitorVolPct}
                         aria-label={t("settings.monitorVolume")}
@@ -1034,10 +1038,63 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               )}
 
-              <div className="pt-3 border-t border-app-border space-y-2">
-                <div className="text-xs font-semibold text-app-text">
-                  {t("settings.clippingLabel")}
+              <div className="pt-3 border-t border-app-border space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <div className="text-xs font-semibold text-app-text">
+                    {t("settings.clippingLabel")}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowClippingInfo((v) => !v)}
+                    aria-expanded={showClippingInfo}
+                    aria-label={t("settings.clippingInfoAria")}
+                    title={t("settings.clippingInfoAria")}
+                    className={`w-5 h-5 rounded-full border flex items-center justify-center transition-colors ${
+                      showClippingInfo
+                        ? "bg-app-accent text-black border-app-accent"
+                        : "bg-app-inset border-app-border-strong text-app-muted hover:text-app-accent hover:border-app-accent/60"
+                    }`}
+                  >
+                    <Info className="w-3 h-3" />
+                  </button>
                 </div>
+
+                {showClippingInfo && (
+                  <div className="p-3.5 rounded-xl bg-app-inset border border-app-accent/35 space-y-2 text-[11px] leading-relaxed">
+                    <div className="font-bold text-app-accent flex items-center justify-between gap-2">
+                      <span>{t("settings.clippingInfoTitle")}</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowClippingInfo(false)}
+                        aria-label={t("info.close")}
+                        className="text-app-subtle hover:text-app-text p-0.5 rounded"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="space-y-1.5 text-app-muted">
+                      <p>
+                        <strong className="text-app-text">
+                          {t("settings.clipping.softTitle")}:
+                        </strong>{" "}
+                        {t("settings.clipping.softDetail")}
+                      </p>
+                      <p>
+                        <strong className="text-app-text">
+                          {t("settings.clipping.hardTitle")}:
+                        </strong>{" "}
+                        {t("settings.clipping.hardDetail")}
+                      </p>
+                      <p>
+                        <strong className="text-app-text">
+                          {t("settings.clipping.autoTitle")}:
+                        </strong>{" "}
+                        {t("settings.clipping.autoDetail")}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {(
                     [

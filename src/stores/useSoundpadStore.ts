@@ -12,7 +12,10 @@ export interface ToastNotification {
   type: "success" | "error" | "info" | "warning";
   title: string;
   message?: string;
+  durationMs: number;
 }
+
+const toastTimers = new Map<string, number>();
 
 interface SoundpadUIState {
   activeTab: NavigationTab;
@@ -52,7 +55,7 @@ interface SoundpadUIState {
   setAppCaptureStatus: (status: AppCaptureStatus) => void;
   setLanguage: (lang: string) => void;
   pushNotification: (
-    n: Omit<ToastNotification, "id">
+    n: Omit<ToastNotification, "id" | "durationMs"> & { durationMs?: number }
   ) => void;
   dismissNotification: (id: string) => void;
 }
@@ -190,18 +193,28 @@ export const useSoundpadStore = create<SoundpadUIState>((set) => ({
 
   pushNotification: (n) => {
     const id = crypto.randomUUID();
+    const durationMs =
+      n.durationMs ?? (n.type === "error" || n.type === "warning" ? 3200 : 2400);
     set((state) => ({
-      notifications: [...state.notifications.slice(-4), { ...n, id }],
+      notifications: [...state.notifications.slice(-4), { ...n, id, durationMs }],
     }));
-    window.setTimeout(() => {
+    const timerId = window.setTimeout(() => {
+      toastTimers.delete(id);
       set((state) => ({
         notifications: state.notifications.filter((item) => item.id !== id),
       }));
-    }, 4200);
+    }, durationMs);
+    toastTimers.set(id, timerId);
   },
 
-  dismissNotification: (id) =>
+  dismissNotification: (id) => {
+    const timerId = toastTimers.get(id);
+    if (timerId !== undefined) {
+      window.clearTimeout(timerId);
+      toastTimers.delete(id);
+    }
     set((state) => ({
       notifications: state.notifications.filter((item) => item.id !== id),
-    })),
+    }));
+  },
 }));

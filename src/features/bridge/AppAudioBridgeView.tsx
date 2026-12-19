@@ -238,7 +238,7 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
   };
 
   const handleVolumeChange = async (percent: number) => {
-    const clampedPct = Math.max(0, Math.min(200, Math.round(percent)));
+    const clampedPct = Math.max(0, Math.min(100, Math.round(percent)));
     const gain = clampedPct / 100;
     setAppCaptureStatus({ ...appCaptureStatus, volume: gain });
     try {
@@ -267,16 +267,16 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
 
   const volPercent = Math.max(
     0,
-    Math.min(200, Math.round(appCaptureStatus.volume * 100))
+    Math.min(100, Math.round(appCaptureStatus.volume * 100))
   );
-  const volTrackPct = `${(volPercent / 200) * 100}%`;
+  const volTrackPct = `${volPercent}%`;
   const peakPercent = Math.min(
     100,
     Math.round(Math.pow(appCaptureStatus.peak_level, 0.65) * 100)
   );
 
   return (
-    <div className="flex-1 h-full overflow-y-auto px-6 py-6 bg-app-bg select-none">
+    <div className="flex-1 h-full overflow-y-auto px-6 py-6 bg-app-bg">
       <div className="max-w-3xl mx-auto space-y-5 pb-12">
         {/* Clean Header (matches Settings & Guide) */}
         <header className="flex flex-wrap items-center justify-between gap-3">
@@ -493,7 +493,7 @@ export const AppAudioBridgeView: React.FC<AppAudioBridgeViewProps> = ({
                 <input
                   type="range"
                   min={0}
-                  max={200}
+                  max={100}
                   step={1}
                   value={volPercent}
                   onChange={(e) => handleVolumeChange(Number(e.target.value))}

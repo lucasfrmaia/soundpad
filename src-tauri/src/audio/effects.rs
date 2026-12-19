@@ -1,21 +1,46 @@
 use std::f32::consts::PI;
 use crate::settings::ClippingPolicy;
 
+/// Converts a normalized UI slider level (`0.0 ..= 1.0`, i.e. 0%..100%)
+/// into a perceptually smooth linear amplitude using a quadratic audio taper (`x^2`).
+/// - 0%   -> 0.000 (silence)
+/// - 10%  -> 0.010 (-40 dB — genuinely soft/quiet in Discord)
+/// - 25%  -> 0.0625 (-24 dB — gentle background level)
+/// - 50%  -> 0.250 (-12 dB — comfortable voice-matched level)
+/// - 75%  -> 0.5625 (-5 dB — strong & punchy)
+/// - 100% -> 1.000 (full clean scale)
+#[inline]
+pub fn perceptual_volume_gain(slider_level: f32) -> f32 {
+    let x = slider_level.clamp(0.0, 1.0);
+    if x <= 0.0001 {
+        0.0
+    } else {
+        x * x
+    }
+}
+
+/// Broadcast/VoIP headroom calibration for Soundpad audio injected into microphone endpoints
+/// (CABLE Input / Capture APO). Keeps 100% volume crisp & punchy (-2.5 dBFS) without
+/// overdriving Discord's Opus voice encoder or Windows mic capture gain.
+pub const SOUNDPAD_MIC_HEADROOM: f32 = 0.75;
+
 /// Pitch-preserving Time-Stretching using WSOLA (Waveform Similarity Overlap-Add)
 /// Operates on interleaved stereo f32 samples (Left, Right).
-/// Preserves vocal formants and fundamental frequency across 0.50x ..= 2.00x speed ratios.
+/// Preserves vocal formants and fundamental frequency across 0.10x ..= 2.00x speed ratios.
 pub fn wsola_time_stretch_stereo(
     input: &[f32],
     sample_rate: u32,
     speed_ratio: f32,
 ) -> Vec<f32> {
-    let speed = speed_ratio.clamp(0.50, 2.00);
+    let speed = speed_ratio.clamp(0.10, 2.00);
     if (speed - 1.0).abs() < 0.005 || input.len() < 512 {
         return input.to_vec();
     }
 
     let in_frames = input.len() / 2;
-    let out_frames = ((in_frames as f64) / (speed as f64)).round() as usize;
+    // Cap maximum stretched output to 5 minutes at target sample rate to prevent OOM on long songs at 0.10x
+    let max_out_frames = (sample_rate.max(8000) as usize) * 300;
+    let out_frames = (((in_frames as f64) / (speed as f64)).round() as usize).min(max_out_frames);
     if out_frames == 0 {
         return Vec::new();
     }

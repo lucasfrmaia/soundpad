@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
-use crate::audio::effects::wsola_time_stretch_stereo;
+use crate::audio::effects::{perceptual_volume_gain, wsola_time_stretch_stereo};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlaybackVoiceStatus {
@@ -47,8 +47,9 @@ impl ActiveVoice {
         volume_gain: f32,
         speed_ratio: f32,
     ) -> Self {
-        let clamped_gain = volume_gain.clamp(0.0, 2.0);
-        let clamped_speed = speed_ratio.clamp(0.50, 2.00);
+        let clamped_gain = volume_gain.clamp(0.0, 1.0);
+        let clamped_speed = speed_ratio.clamp(0.10, 2.00);
+        let initial_amp = perceptual_volume_gain(clamped_gain);
 
         let processed_samples = if (clamped_speed - 1.0).abs() < 0.005 {
             source_samples.clone()
@@ -72,7 +73,7 @@ impl ActiveVoice {
             crossfade_total: ((sample_rate as usize) * 16 / 1000).max(256),
             sample_rate,
             frame_cursor: 0,
-            current_gain: clamped_gain,
+            current_gain: initial_amp,
             target_gain: clamped_gain,
             speed_ratio: clamped_speed,
             is_paused: false,
@@ -84,7 +85,7 @@ impl ActiveVoice {
     }
 
     pub fn set_gain(&mut self, new_gain: f32) {
-        self.target_gain = new_gain.clamp(0.0, 2.0);
+        self.target_gain = new_gain.clamp(0.0, 1.0);
     }
 
     /// Updates WSOLA time-stretched buffer while preserving proportional playback position
@@ -105,7 +106,7 @@ impl ActiveVoice {
 
         self.frame_cursor = ((progress_ratio * (total_new as f64)).round() as usize)
             .min(total_new.saturating_sub(1));
-        self.speed_ratio = new_speed.clamp(0.50, 2.00);
+        self.speed_ratio = new_speed.clamp(0.10, 2.00);
     }
 
     pub fn begin_smooth_stop(&mut self) {
@@ -146,8 +147,9 @@ impl ActiveVoice {
             return None;
         }
 
-        // Smooth gain interpolation to avoid zipper noise when moving volume slider
-        self.current_gain += (self.target_gain - self.current_gain) * 0.008;
+        // Smooth gain interpolation in perceptual amplitude domain to avoid zipper noise
+        let target_amp = perceptual_volume_gain(self.target_gain);
+        self.current_gain += (target_amp - self.current_gain) * 0.008;
 
         let mut env = self.current_gain;
 

@@ -100,7 +100,7 @@ export const TutorialView: React.FC = () => {
         ];
 
   return (
-    <div className="flex-1 h-full overflow-y-auto px-6 py-6 bg-app-bg select-none">
+    <div className="flex-1 h-full overflow-y-auto px-6 py-6 bg-app-bg">
       <div className="max-w-3xl mx-auto space-y-5 pb-12">
         {/* Clean Header */}
         <header className="flex flex-wrap items-center justify-between gap-3">

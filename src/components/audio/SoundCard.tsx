@@ -60,19 +60,19 @@ interface SoundCardProps {
 }
 
 function speedToSliderPos(speed: number): number {
-  const clamped = Math.max(0.5, Math.min(2.0, speed));
+  const clamped = Math.max(0.1, Math.min(2.0, speed));
   if (clamped <= 1.0) {
-    return Math.round(((clamped - 0.5) / 0.5) * 50);
+    return Math.round(((clamped - 0.1) / 0.9) * 100);
   }
-  return Math.round(50 + ((clamped - 1.0) / 1.0) * 50);
+  return Math.round(100 + ((clamped - 1.0) / 1.0) * 100);
 }
 
 function sliderPosToSpeed(pos: number): number {
-  const clamped = Math.max(0, Math.min(100, pos));
-  if (clamped <= 50) {
-    return Number((0.5 + (clamped / 50) * 0.5).toFixed(2));
+  const clamped = Math.max(0, Math.min(200, pos));
+  if (clamped <= 100) {
+    return Number((0.1 + (clamped / 100) * 0.9).toFixed(2));
   }
-  return Number((1.0 + ((clamped - 50) / 50) * 1.0).toFixed(2));
+  return Number((1.0 + ((clamped - 100) / 100) * 1.0).toFixed(2));
 }
 
 export const SoundCard: React.FC<SoundCardProps> = React.memo(({
@@ -112,8 +112,12 @@ export const SoundCard: React.FC<SoundCardProps> = React.memo(({
   const [menuPosition, setMenuPosition] = useState<React.CSSProperties>({
     visibility: "hidden",
   });
-  const [localGain, setLocalGain] = useState(Math.min(2, sound.volume_gain));
-  const [localSpeed, setLocalSpeed] = useState(Math.min(2, sound.speed_ratio));
+  const [localGain, setLocalGain] = useState(
+    Math.max(0, Math.min(1, sound.volume_gain))
+  );
+  const [localSpeed, setLocalSpeed] = useState(
+    Math.max(0.1, Math.min(2, sound.speed_ratio))
+  );
 
   const menuRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -128,11 +132,11 @@ export const SoundCard: React.FC<SoundCardProps> = React.memo(({
   }, []);
 
   useEffect(() => {
-    setLocalGain(Math.min(2, sound.volume_gain));
+    setLocalGain(Math.max(0, Math.min(1, sound.volume_gain)));
   }, [sound.volume_gain]);
 
   useEffect(() => {
-    setLocalSpeed(Math.min(2, sound.speed_ratio));
+    setLocalSpeed(Math.max(0.1, Math.min(2, sound.speed_ratio)));
   }, [sound.speed_ratio]);
 
   useLayoutEffect(() => {
@@ -214,7 +218,7 @@ export const SoundCard: React.FC<SoundCardProps> = React.memo(({
   const showActionsAlways = isExpanded || menuOpen || isPlaying || modified;
 
   const changeGain = (value: number) => {
-    const pct = Math.max(0, Math.min(200, Math.round(value * 100)));
+    const pct = Math.max(0, Math.min(100, Math.round(value * 100)));
     const gain = pct / 100;
     setLocalGain(gain);
     if (gainTimerRef.current !== null) {
@@ -227,7 +231,7 @@ export const SoundCard: React.FC<SoundCardProps> = React.memo(({
   };
 
   const changeSpeed = (value: number) => {
-    const speed = Number(Math.max(0.5, Math.min(2, value)).toFixed(2));
+    const speed = Number(Math.max(0.1, Math.min(2, value)).toFixed(2));
     setLocalSpeed(speed);
     // Debounce WSOLA recalculation while dragging slider to prevent clicks/pops & CPU spikes
     if (speedTimerRef.current !== null) {
@@ -239,10 +243,10 @@ export const SoundCard: React.FC<SoundCardProps> = React.memo(({
     }, 85);
   };
 
-  const gainPercent = Math.max(0, Math.min(200, Math.round(localGain * 100)));
+  const gainPercent = Math.max(0, Math.min(100, Math.round(localGain * 100)));
   const speedSliderPos = speedToSliderPos(localSpeed);
-  const gainPct = `${(gainPercent / 200) * 100}%`;
-  const speedPct = `${speedSliderPos}%`;
+  const gainPct = `${gainPercent}%`;
+  const speedPct = `${(speedSliderPos / 200) * 100}%`;
 
   const dragProps = isCustomOrder ? { ...attributes, ...listeners } : {};
 
@@ -434,7 +438,7 @@ export const SoundCard: React.FC<SoundCardProps> = React.memo(({
               onClick={(e) => e.stopPropagation()}
               className="mt-3.5 p-3 rounded-xl bg-app-inset border border-app-border space-y-2.5"
             >
-              {/* Volume Row (0% - 200%, step 1%, 100% = exact 50% midpoint) */}
+              {/* Volume Row (0% - 100%, step 1%) */}
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
@@ -446,14 +450,13 @@ export const SoundCard: React.FC<SoundCardProps> = React.memo(({
                   <Volume2 className="w-3.5 h-3.5" />
                 </button>
                 <div className="relative flex-1 min-w-0 flex items-center">
-                  <span className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-[2px] h-2 rounded-full bg-white/15" />
                   <input
                     id={"gain-" + sound.id}
                     className="soundpad-slider relative z-10 w-full"
                     style={{ "--slider-pct": gainPct } as React.CSSProperties}
                     type="range"
                     min={0}
-                    max={200}
+                    max={100}
                     step={1}
                     value={gainPercent}
                     aria-label={t("card.volume")}
@@ -466,7 +469,7 @@ export const SoundCard: React.FC<SoundCardProps> = React.memo(({
                 </span>
               </div>
 
-              {/* Speed Row (0.50x - 2.00x, symmetric around 1.00x = exact 50% midpoint) */}
+              {/* Speed Row (0.10x - 2.00x, 1.00x = exact 50% midpoint) */}
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
@@ -485,7 +488,7 @@ export const SoundCard: React.FC<SoundCardProps> = React.memo(({
                     style={{ "--slider-pct": speedPct } as React.CSSProperties}
                     type="range"
                     min={0}
-                    max={100}
+                    max={200}
                     step={1}
                     value={speedSliderPos}
                     aria-label={t("card.speed")}

@@ -441,7 +441,7 @@ export const WaveformEditorView: React.FC<WaveformEditorViewProps> = ({
     : 0;
 
   return (
-    <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-app-bg select-none">
+    <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-app-bg">
       {/* Top Studio DAW Transport & Tool Strip */}
       <header className="px-5 py-3 bg-app-topbar border-b border-app-border flex flex-wrap items-center justify-between gap-3 shrink-0 z-20">
         {/* Left: Track Selector Dropdown */}

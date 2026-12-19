@@ -10,7 +10,9 @@ pub mod playback;
 
 #[cfg(test)]
 mod tests {
-    use super::effects::{apply_clipping_protection, wsola_time_stretch_stereo};
+    use super::effects::{
+        apply_clipping_protection, perceptual_volume_gain, wsola_time_stretch_stereo,
+    };
     use super::mixer::AudioMixer;
     use super::playback::ActiveVoice;
     use crate::settings::ClippingPolicy;
@@ -45,6 +47,24 @@ mod tests {
             "Expected ~96000 frames at 0.50x, got {}",
             slow_frames
         );
+
+        // 0.10x speed -> duration should be 10.0s (480000 frames)
+        let ultra_slow = wsola_time_stretch_stereo(&stereo, sample_rate, 0.10);
+        let ultra_slow_frames = ultra_slow.len() / 2;
+        assert!(
+            (ultra_slow_frames as i64 - 480000).abs() <= 10,
+            "Expected ~480000 frames at 0.10x, got {}",
+            ultra_slow_frames
+        );
+    }
+
+    #[test]
+    fn test_perceptual_volume_taper_keeps_10_percent_genuinely_quiet() {
+        assert_eq!(perceptual_volume_gain(0.0), 0.0);
+        assert!((perceptual_volume_gain(0.10) - 0.01).abs() < 1e-5);
+        assert!((perceptual_volume_gain(0.50) - 0.25).abs() < 1e-5);
+        assert_eq!(perceptual_volume_gain(1.0), 1.0);
+        assert_eq!(perceptual_volume_gain(2.5), 1.0);
     }
 
     #[test]
@@ -59,19 +79,20 @@ mod tests {
     }
 
     #[test]
-    fn test_playback_limits_gain_and_speed_to_200_percent() {
+    fn test_playback_limits_gain_to_100_and_speed_to_010_200() {
         let source = Arc::new(vec![0.25f32; 4800 * 2]);
         let mut voice = ActiveVoice::new("v1".into(), "s1".into(), source.clone(), 48000, 3.0, 3.0);
-        assert_eq!(voice.status().volume_gain, 2.0);
+        assert_eq!(voice.status().volume_gain, 1.0);
         assert_eq!(voice.status().speed_ratio, 2.0);
         voice.set_gain(4.0);
-        assert_eq!(voice.status().volume_gain, 2.0);
+        assert_eq!(voice.status().volume_gain, 1.0);
         voice.set_gain(-1.0);
         assert_eq!(voice.status().volume_gain, 0.0);
-        let mut normal = ActiveVoice::new("v2".into(), "s2".into(), source.clone(), 48000, 1.0, 1.0);
-        assert_eq!(normal.status().volume_gain, 1.0);
-        normal.set_speed(3.0, source);
-        assert_eq!(normal.status().speed_ratio, 2.0);
+        let mut slow_voice = ActiveVoice::new("v2".into(), "s2".into(), source.clone(), 48000, 0.5, 0.01);
+        assert_eq!(slow_voice.status().volume_gain, 0.5);
+        assert_eq!(slow_voice.status().speed_ratio, 0.10);
+        slow_voice.set_speed(3.0, source);
+        assert_eq!(slow_voice.status().speed_ratio, 2.0);
     }
 
     #[test]

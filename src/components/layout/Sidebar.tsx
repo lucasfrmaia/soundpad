@@ -126,7 +126,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   return (
-    <div className="flex h-full shrink-0 select-none">
+    <div className="flex h-full shrink-0">
       {/* Column 1: Slim Icon Rail */}
       <nav
         aria-label={t("nav.mainAria")}

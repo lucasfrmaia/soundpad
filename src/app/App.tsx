@@ -1,9 +1,6 @@
 import React, { useCallback, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  CheckCircle2,
-  AlertCircle,
-  Info,
   X,
   Square,
   Radio,
@@ -13,6 +10,7 @@ import {
 import { Sidebar } from "@/components/layout/Sidebar";
 import { OnboardingModal } from "@/components/audio/OnboardingModal";
 import { StartupSplash } from "@/components/ui/StartupSplash";
+import { ToastStack } from "@/components/ui/ToastStack";
 import { AppAudioBridgeView } from "@/features/bridge/AppAudioBridgeView";
 import { LibraryView } from "@/features/library/LibraryView";
 import { MediaDownloaderView } from "@/features/downloads/MediaDownloaderView";
@@ -419,11 +417,11 @@ export const App: React.FC = () => {
 
   const monitorVolPct = Math.max(
     0,
-    Math.min(200, Math.round((effectiveSettings.monitor_volume ?? 1.0) * 100))
+    Math.min(100, Math.round((effectiveSettings.monitor_volume ?? 1.0) * 100))
   );
 
   const handleMonitorVolumeChange = (percent: number, immediate = false) => {
-    const clampedPct = Math.max(0, Math.min(200, Math.round(percent)));
+    const clampedPct = Math.max(0, Math.min(100, Math.round(percent)));
     const nextVol = clampedPct / 100;
     if (nextVol > 0.01) {
       lastNonZeroMonitorVolRef.current = nextVol;
@@ -453,7 +451,7 @@ export const App: React.FC = () => {
       handleMonitorVolumeChange(0, true);
     } else {
       const restored = Math.round(
-        Math.max(0.1, Math.min(2.0, lastNonZeroMonitorVolRef.current || 1.0)) *
+        Math.max(0.1, Math.min(1.0, lastNonZeroMonitorVolRef.current || 1.0)) *
           100
       );
       handleMonitorVolumeChange(restored, true);
@@ -489,7 +487,7 @@ export const App: React.FC = () => {
       />
 
       {/* Top App Bar */}
-      <header className="h-10 shrink-0 px-3.5 bg-app-topbar border-b border-app-border flex items-center justify-between select-none">
+      <header className="h-10 shrink-0 px-3.5 bg-app-topbar border-b border-app-border flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           <span className="w-2 h-2 rounded-full bg-app-accent shadow-lime-sm shrink-0" />
           <span className="text-[12px] font-extrabold tracking-[0.14em] text-app-text uppercase">
@@ -528,11 +526,10 @@ export const App: React.FC = () => {
                 {t("app.monitorVolumeLabel")}
               </span>
               <div className="relative w-20 sm:w-24 flex items-center">
-                <span className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-[2px] h-1.5 rounded-full bg-white/15" />
                 <input
                   type="range"
                   min={0}
-                  max={200}
+                  max={100}
                   step={1}
                   value={monitorVolPct}
                   aria-label={t("app.monitorVolumeLabel")}
@@ -542,7 +539,7 @@ export const App: React.FC = () => {
                   }
                   style={
                     {
-                      "--slider-pct": `${(monitorVolPct / 200) * 100}%`,
+                      "--slider-pct": `${monitorVolPct}%`,
                     } as React.CSSProperties
                   }
                   className="soundpad-slider relative z-10 w-full"
@@ -675,40 +672,11 @@ export const App: React.FC = () => {
         </main>
       </div>
 
-      {/* Toast Notifications */}
-      {notifications.length > 0 && (
-        <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
-          {notifications.map((n) => (
-            <div
-              key={n.id}
-              className="pointer-events-auto p-3.5 rounded-xl bg-app-card/95 backdrop-blur-md border border-app-border-strong shadow-popover flex items-start justify-between gap-3"
-            >
-              <div className="flex items-start gap-2.5">
-                {n.type === "success" ? (
-                  <CheckCircle2 className="w-4 h-4 text-app-accent shrink-0 mt-0.5" />
-                ) : n.type === "error" ? (
-                  <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                ) : (
-                  <Info className="w-4 h-4 text-app-accent shrink-0 mt-0.5" />
-                )}
-                <div className="text-xs">
-                  <div className="font-semibold text-app-text">{n.title}</div>
-                  {n.message && (
-                    <div className="text-app-muted mt-0.5">{n.message}</div>
-                  )}
-                </div>
-              </div>
-              <button
-                aria-label={t("app.closeNotification")}
-                onClick={() => dismissNotification(n.id)}
-                className="text-app-subtle hover:text-app-text"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+      {/* Toast Notifications (swipe sideways or click X to dismiss) */}
+      <ToastStack
+        notifications={notifications}
+        onDismiss={dismissNotification}
+      />
     </div>
   );
 };

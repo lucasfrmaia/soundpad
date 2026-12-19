@@ -145,7 +145,12 @@ class LocalAudioRuntime {
       const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
       if (raw) {
         const settings = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
-        return { ...settings, master_volume: Math.max(0, Math.min(2, settings.master_volume)) };
+        return {
+          ...settings,
+          master_volume: Math.max(0, Math.min(1, settings.master_volume)),
+          mic_volume: Math.max(0, Math.min(1, settings.mic_volume ?? 1.0)),
+          monitor_volume: Math.max(0, Math.min(1, settings.monitor_volume ?? 1.0)),
+        };
       }
     } catch {
       // ignore
@@ -154,10 +159,16 @@ class LocalAudioRuntime {
   }
 
   public saveSettings(settings: AppSettings): AppSettings {
-    settings = { ...settings, master_volume: Math.max(0, Math.min(2, settings.master_volume)) };
+    settings = {
+      ...settings,
+      master_volume: Math.max(0, Math.min(1, settings.master_volume)),
+      mic_volume: Math.max(0, Math.min(1, settings.mic_volume ?? 1.0)),
+      monitor_volume: Math.max(0, Math.min(1, settings.monitor_volume ?? 1.0)),
+    };
     localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(settings));
     if (this.masterGainNode && this.ctx) {
-      this.masterGainNode.gain.setTargetAtTime(settings.master_volume, this.ctx.currentTime, 0.015);
+      const amp = settings.master_volume * settings.master_volume;
+      this.masterGainNode.gain.setTargetAtTime(amp, this.ctx.currentTime, 0.015);
     }
     return settings;
   }
@@ -167,7 +178,7 @@ class LocalAudioRuntime {
       const raw = localStorage.getItem(STORAGE_SOUNDS_KEY);
       if (raw) {
         const list: SoundRecord[] = JSON.parse(raw);
-        return list.filter((s) => !s.is_missing).map(s => ({ ...s, volume_gain: Math.max(0, Math.min(2, s.volume_gain)), speed_ratio: Math.max(0.5, Math.min(2, s.speed_ratio)) }));
+        return list.filter((s) => !s.is_missing).map(s => ({ ...s, volume_gain: Math.max(0, Math.min(1, s.volume_gain)), speed_ratio: Math.max(0.1, Math.min(2, s.speed_ratio)) }));
       }
     } catch {
       // ignore
@@ -337,15 +348,15 @@ class LocalAudioRuntime {
     }
 
     const rawBuffer = await this.getOrSynthesizeAudioBuffer(sound);
-    const gainVal = Math.max(0, Math.min(2, overrideGain ?? sound.volume_gain));
-    const speedVal = Math.max(0.5, Math.min(2, overrideSpeed ?? sound.speed_ratio));
+    const gainVal = Math.max(0, Math.min(1, overrideGain ?? sound.volume_gain));
+    const speedVal = Math.max(0.1, Math.min(2, overrideSpeed ?? sound.speed_ratio));
     const playBuffer = this.buildStretchedBuffer(rawBuffer, speedVal);
 
     const source = ctx.createBufferSource();
     source.buffer = playBuffer;
 
     const gainNode = ctx.createGain();
-    gainNode.gain.setValueAtTime(gainVal, ctx.currentTime);
+    gainNode.gain.setValueAtTime(gainVal * gainVal, ctx.currentTime);
 
     source.connect(gainNode);
     gainNode.connect(this.masterGainNode!);
@@ -459,10 +470,10 @@ class LocalAudioRuntime {
     if (idx < 0) throw new Error("Áudio não encontrado.");
 
     if (gain !== undefined) {
-      sounds[idx].volume_gain = Math.max(0, Math.min(2.0, gain));
+      sounds[idx].volume_gain = Math.max(0, Math.min(1.0, gain));
     }
     if (speed !== undefined) {
-      sounds[idx].speed_ratio = Math.max(0.5, Math.min(2.0, speed));
+      sounds[idx].speed_ratio = Math.max(0.1, Math.min(2.0, speed));
     }
     sounds[idx].updated_at = new Date().toISOString();
     this.saveSounds(sounds);
@@ -471,7 +482,7 @@ class LocalAudioRuntime {
     if (active && this.ctx) {
       if (gain !== undefined) {
         active.volumeGain = sounds[idx].volume_gain;
-        active.gainNode.gain.setTargetAtTime(active.volumeGain, this.ctx.currentTime, 0.015);
+        active.gainNode.gain.setTargetAtTime(active.volumeGain * active.volumeGain, this.ctx.currentTime, 0.015);
       }
     }
 
@@ -1526,7 +1537,7 @@ export async function apiSetAppAudioCaptureVolume(
   }
   mockAppCapture = {
     ...mockAppCapture,
-    volume: Math.max(0, Math.min(2, volume)),
+    volume: Math.max(0, Math.min(1, volume)),
   };
   return { ...mockAppCapture };
 }

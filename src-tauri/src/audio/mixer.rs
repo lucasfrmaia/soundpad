@@ -1,5 +1,7 @@
 use std::sync::Arc;
-use crate::audio::effects::apply_clipping_protection;
+use crate::audio::effects::{
+    apply_clipping_protection, perceptual_volume_gain, SOUNDPAD_MIC_HEADROOM,
+};
 use crate::audio::playback::{ActiveVoice, PlaybackVoiceStatus};
 use crate::settings::ClippingPolicy;
 
@@ -156,8 +158,9 @@ impl AudioMixer {
         }
 
         let frames = (mic_out.len() / 2).min(monitor_out.len() / 2);
-        let mon_gain = soundpad_monitor_gain.clamp(0.0, 2.0);
-        let total_mon_voices = (if mon_gain > 0.001 { active_mic_count } else { 0 })
+        let master_amp = perceptual_volume_gain(self.master_volume);
+        let mon_amp = perceptual_volume_gain(soundpad_monitor_gain);
+        let total_mon_voices = (if mon_amp > 0.0001 { active_mic_count } else { 0 })
             + active_mon_only_count;
 
         for f in 0..frames {
@@ -179,18 +182,18 @@ impl AudioMixer {
             }
 
             if active_mic_count > 0 {
-                let master_l = mic_l * self.master_volume;
-                let master_r = mic_r * self.master_volume;
-                let out_mic_l =
+                let master_l = mic_l * master_amp;
+                let master_r = mic_r * master_amp;
+                let protected_l =
                     apply_clipping_protection(master_l, active_mic_count, &self.clipping_policy);
-                let out_mic_r =
+                let protected_r =
                     apply_clipping_protection(master_r, active_mic_count, &self.clipping_policy);
-                mic_out[f * 2] = out_mic_l;
-                mic_out[f * 2 + 1] = out_mic_r;
+                mic_out[f * 2] = protected_l * SOUNDPAD_MIC_HEADROOM;
+                mic_out[f * 2 + 1] = protected_r * SOUNDPAD_MIC_HEADROOM;
 
-                if mon_gain > 0.001 {
-                    prev_l += out_mic_l * mon_gain;
-                    prev_r += out_mic_r * mon_gain;
+                if mon_amp > 0.0001 {
+                    prev_l += protected_l * mon_amp;
+                    prev_r += protected_r * mon_amp;
                 }
             }
 
@@ -228,6 +231,7 @@ impl AudioMixer {
         }
 
         let frames = out_stereo.len() / 2;
+        let master_amp = perceptual_volume_gain(self.master_volume);
         for f in 0..frames {
             let mut sum_l = 0.0f32;
             let mut sum_r = 0.0f32;
@@ -239,8 +243,8 @@ impl AudioMixer {
                 }
             }
 
-            let master_l = sum_l * self.master_volume;
-            let master_r = sum_r * self.master_volume;
+            let master_l = sum_l * master_amp;
+            let master_r = sum_r * master_amp;
 
             out_stereo[f * 2] =
                 apply_clipping_protection(master_l, active_count, &self.clipping_policy);
