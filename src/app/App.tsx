@@ -6,6 +6,7 @@ import {
   Radio,
   Headphones,
   VolumeX,
+  Download,
 } from "lucide-react";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { OnboardingModal } from "@/components/audio/OnboardingModal";
@@ -19,6 +20,7 @@ import { TutorialView } from "@/features/tutorial/TutorialView";
 import { AboutTermsView } from "@/features/about/AboutTermsView";
 import { SettingsView } from "@/features/settings/SettingsView";
 import { useEngineSyncAndShortcuts } from "@/hooks/useGlobalShortcuts";
+import { useAutoUpdater } from "@/hooks/useAutoUpdater";
 import { resolveLocale, useI18n } from "@/i18n";
 import {
   apiCreateCollection,
@@ -88,6 +90,7 @@ export const App: React.FC = () => {
   });
 
   useEngineSyncAndShortcuts(settings, sounds);
+  const updater = useAutoUpdater();
 
   // Sync persisted language setting into Zustand i18n store & HTML lang attribute
   useEffect(() => {
@@ -500,6 +503,24 @@ export const App: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2.5">
+          {updater.status !== "idle" && updater.version && (
+            <div className="h-7 px-2.5 rounded-lg bg-app-accent/15 border border-app-accent/40 text-app-accent text-[11px] font-semibold flex items-center gap-1.5">
+              <Download className="w-3 h-3 animate-bounce" />
+              <span className="whitespace-nowrap">
+                {updater.status === "installing"
+                  ? t("updater.installing", { version: updater.version })
+                  : updater.progress !== null
+                    ? t("updater.downloading", {
+                        version: updater.version,
+                        progress: updater.progress,
+                      })
+                    : t("updater.downloadingIndeterminate", {
+                        version: updater.version,
+                      })}
+              </span>
+            </div>
+          )}
+
           {effectiveSettings.enable_local_monitoring && (
             <div
               title={t("app.monitorVolumeTooltip")}

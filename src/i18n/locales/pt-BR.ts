@@ -539,4 +539,8 @@ export const ptBR = {
 
   "splash.loading": "Preparando motor de áudio e biblioteca...",
   "splash.ready": "Tudo pronto!",
+
+  "updater.downloading": "Atualizando para v{version} ({progress}%)",
+  "updater.downloadingIndeterminate": "Baixando v{version}...",
+  "updater.installing": "Instalando v{version}...",
 } as const;

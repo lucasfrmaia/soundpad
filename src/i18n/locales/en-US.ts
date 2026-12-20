@@ -541,4 +541,8 @@ export const enUS: TranslationDictionary = {
 
   "splash.loading": "Preparing audio engine & library...",
   "splash.ready": "All set!",
+
+  "updater.downloading": "Updating to v{version} ({progress}%)",
+  "updater.downloadingIndeterminate": "Downloading v{version}...",
+  "updater.installing": "Installing v{version}...",
 };

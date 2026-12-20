@@ -28,7 +28,8 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -40,5 +41,16 @@
       "resources/bin/yt-dlp.exe",
       "resources/bin/vortex_capture_apo.dll"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ1RjMzRTE0N0UwREUzQjYKUldTMjR3MStGRDd6MVc0akNrdGxRaWJ4K08vVHZhWWRtUG1sVkNOWGdJMjFSbmNza053eHZORWsK",
+      "endpoints": [
+        "https://github.com/lucasfrmaia/soundpad/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

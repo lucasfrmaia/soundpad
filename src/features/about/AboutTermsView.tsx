@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Info,
   FileText,
@@ -11,6 +11,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { useI18n } from "@/i18n";
+import { isTauriRuntime } from "@/services/soundpadApi";
 import { useSoundpadStore } from "@/stores/useSoundpadStore";
 
 type AboutTab = "about" | "terms";
@@ -20,6 +21,17 @@ export const AboutTermsView: React.FC = () => {
   const setActiveTab = useSoundpadStore((s) => s.setActiveTab);
   const [subTab, setSubTab] = useState<AboutTab>("about");
   const [copiedDiscord, setCopiedDiscord] = useState(false);
+  const [appVersion, setAppVersion] = useState("1.0.0");
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    import("@tauri-apps/api/app")
+      .then(({ getVersion }) => getVersion())
+      .then((v) => {
+        if (v) setAppVersion(v);
+      })
+      .catch(() => {});
+  }, []);
 
   const handleCopyDiscord = async () => {
     try {
@@ -100,7 +112,7 @@ export const AboutTermsView: React.FC = () => {
                       {t("about.appName")}
                     </h2>
                     <span className="px-2 py-0.5 rounded-md bg-app-accent/15 border border-app-accent/40 text-[10px] font-mono font-bold text-app-accent">
-                      v1.0.0
+                      v{appVersion}
                     </span>
                     <span className="px-2 py-0.5 rounded-md bg-app-inset border border-app-border text-[10px] font-mono text-app-muted">
                       GPL-3.0

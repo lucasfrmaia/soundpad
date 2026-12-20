@@ -1,0 +1,94 @@
+name: Auto Release
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "**.md"
+      - "LICENSE"
+      - "preview-interface.png"
+  workflow_dispatch:
+
+concurrency:
+  group: auto-release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish-tauri:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Bump automatic SemVer version
+        shell: pwsh
+        run: |
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+
+          # Read major.minor from tauri.conf.json and append (github.run_number - 1) as patch
+          # Run #1 => 1.0.0, Run #2 => 1.0.1, Run #3 => 1.0.2, etc.
+          $confPath = (Resolve-Path "src-tauri/tauri.conf.json").Path
+          $conf = Get-Content $confPath -Raw | ConvertFrom-Json
+          $parts = $conf.version.Split(".")
+          $major = if ($parts.Length -ge 1) { $parts[0] } else { "1" }
+          $minor = if ($parts.Length -ge 2) { $parts[1] } else { "0" }
+          $patch = [Math]::Max(0, ([int]"${{ github.run_number }}" - 1))
+          $version = "$major.$minor.$patch"
+
+          Write-Host "Building release version: $version"
+
+          # 1. Update src-tauri/tauri.conf.json
+          $conf.version = $version
+          [System.IO.File]::WriteAllText($confPath, ($conf | ConvertTo-Json -Depth 12), $utf8NoBom)
+
+          # 2. Update package.json
+          $pkgPath = (Resolve-Path "package.json").Path
+          $pkg = Get-Content $pkgPath -Raw | ConvertFrom-Json
+          $pkg.version = $version
+          [System.IO.File]::WriteAllText($pkgPath, ($pkg | ConvertTo-Json -Depth 12), $utf8NoBom)
+
+          # 3. Update [package] version in src-tauri/Cargo.toml
+          $cargoPath = (Resolve-Path "src-tauri/Cargo.toml").Path
+          $cargo = Get-Content $cargoPath -Raw
+          $cargo = [regex]::Replace($cargo, '(?m)^version\s*=\s*"[^"]+"', "version = `"$version`"", 1)
+          [System.IO.File]::WriteAllText($cargoPath, $cargo, $utf8NoBom)
+
+          Add-Content -Path $env:GITHUB_ENV -Value "APP_VERSION=$version"
+
+      - name: Build and publish Tauri release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: v${{ env.APP_VERSION }}
+          releaseName: "Vortex Soundpad v${{ env.APP_VERSION }}"
+          releaseBody: |
+            Atualização automática gerada a partir da branch `main` (`${{ github.sha }}`).
+
+            Usuários já instalados receberão esta versão automaticamente ao abrir o aplicativo.
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: true
