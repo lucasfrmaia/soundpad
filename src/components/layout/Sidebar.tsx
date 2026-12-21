@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useI18n } from "@/i18n";
 import { useSoundpadStore } from "@/stores/useSoundpadStore";
+import { useUpdaterStore } from "@/stores/useUpdaterStore";
 import { AppSettings, CollectionRecord, SoundRecord } from "@/types/soundpad";
 
 interface SidebarProps {
@@ -42,6 +43,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const appCaptureStatus = useSoundpadStore((s) => s.appCaptureStatus);
   const setActiveTab = useSoundpadStore((s) => s.setActiveTab);
   const pushNotification = useSoundpadStore((s) => s.pushNotification);
+  const updaterStatus = useUpdaterStore((s) => s.status);
+  const availableVersion = useUpdaterStore((s) => s.availableVersion);
+  const hasAvailableUpdate =
+    updaterStatus === "available" && Boolean(availableVersion);
 
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -191,18 +196,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab("about")}
-            title={t("nav.about")}
+            title={
+              hasAvailableUpdate && availableVersion
+                ? t("updater.navTooltipAvailable", { version: availableVersion })
+                : t("nav.about")
+            }
             aria-current={activeTab === "about" ? "page" : undefined}
-            className={`w-[50px] py-2 rounded-xl flex flex-col items-center justify-center gap-1 border transition-all ${
+            className={`relative w-[50px] py-2 rounded-xl flex flex-col items-center justify-center gap-1 border transition-all ${
               activeTab === "about"
                 ? "bg-app-accent/12 border-app-accent/40 text-app-accent shadow-[0_0_16px_rgba(163,230,53,0.12)]"
                 : "bg-transparent border-transparent text-app-subtle hover:text-app-text hover:bg-app-hover/60"
             }`}
           >
-            <Info
-              className="w-[18px] h-[18px]"
-              strokeWidth={activeTab === "about" ? 2.2 : 1.8}
-            />
+            <span className="relative inline-flex items-center justify-center">
+              <Info
+                className="w-[18px] h-[18px]"
+                strokeWidth={activeTab === "about" ? 2.2 : 1.8}
+              />
+              {hasAvailableUpdate && (
+                <span className="absolute -top-1 -right-1.5 flex h-2.5 w-2.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-app-accent opacity-80" />
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-app-accent ring-2 ring-app-rail" />
+                </span>
+              )}
+            </span>
             <span
               className={`text-[10px] leading-none font-medium tracking-tight ${
                 activeTab === "about" ? "text-app-accent font-semibold" : ""

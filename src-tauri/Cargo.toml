@@ -1,6 +1,6 @@
 [package]
 name = "vortex-soundpad"
-version = "1.0.1"
+version = "1.0.2"
 description = "Vortex Soundpad Desktop — Low-latency audio routing, WSOLA DSP, URL import and waveform editor"
 authors = ["Lucas Maia <Discord: yLexter>"]
 license = "GPL-3.0-or-later"

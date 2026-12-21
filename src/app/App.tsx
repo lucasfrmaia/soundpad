@@ -48,6 +48,7 @@ import {
   isTauriRuntime,
 } from "@/services/soundpadApi";
 import { useSoundpadStore } from "@/stores/useSoundpadStore";
+import { useUpdaterStore } from "@/stores/useUpdaterStore";
 import { AppSettings, SoundRecord } from "@/types/soundpad";
 import { formatHotkeyCompact } from "@/utils/hotkey";
 
@@ -90,7 +91,23 @@ export const App: React.FC = () => {
   });
 
   useEngineSyncAndShortcuts(settings, sounds);
-  const updater = useAutoUpdater();
+  useAutoUpdater();
+  const updaterStatus = useUpdaterStore((s) => s.status);
+  const availableVersion = useUpdaterStore((s) => s.availableVersion);
+  const updaterProgress = useUpdaterStore((s) => s.progress);
+  const bannerDismissedVersion = useUpdaterStore((s) => s.bannerDismissedVersion);
+  const downloadAndInstallUpdate = useUpdaterStore(
+    (s) => s.downloadAndInstallUpdate
+  );
+  const dismissUpdateBanner = useUpdaterStore((s) => s.dismissBanner);
+
+  const showUpdateAvailablePill =
+    updaterStatus === "available" &&
+    Boolean(availableVersion) &&
+    bannerDismissedVersion !== availableVersion;
+  const showUpdateProgressPill =
+    (updaterStatus === "downloading" || updaterStatus === "installing") &&
+    Boolean(availableVersion);
 
   // Sync persisted language setting into Zustand i18n store & HTML lang attribute
   useEffect(() => {
@@ -503,19 +520,48 @@ export const App: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2.5">
-          {updater.status !== "idle" && updater.version && (
+          {showUpdateAvailablePill && availableVersion && (
+            <div className="h-7 pl-2.5 pr-1 rounded-lg bg-app-accent/15 border border-app-accent/45 text-app-accent text-[11px] font-semibold flex items-center gap-1.5 shadow-[0_0_12px_rgba(163,230,53,0.12)]">
+              <span className="relative flex h-2 w-2 shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-app-accent opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-app-accent" />
+              </span>
+              <span className="whitespace-nowrap">
+                {t("updater.newVersionPill", { version: availableVersion })}
+              </span>
+              <button
+                type="button"
+                onClick={() => downloadAndInstallUpdate()}
+                className="h-5 px-2 rounded-md bg-app-accent text-[#090c05] text-[10px] font-extrabold hover:brightness-110 transition-all flex items-center gap-1"
+              >
+                <Download className="w-2.5 h-2.5" />
+                <span>{t("updater.updateNowBtn")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={dismissUpdateBanner}
+                title={t("updater.dismissBanner")}
+                aria-label={t("updater.dismissBanner")}
+                className="p-0.5 rounded hover:bg-app-accent/20 text-app-accent/80 hover:text-app-accent transition-colors"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+
+          {showUpdateProgressPill && availableVersion && (
             <div className="h-7 px-2.5 rounded-lg bg-app-accent/15 border border-app-accent/40 text-app-accent text-[11px] font-semibold flex items-center gap-1.5">
               <Download className="w-3 h-3 animate-bounce" />
               <span className="whitespace-nowrap">
-                {updater.status === "installing"
-                  ? t("updater.installing", { version: updater.version })
-                  : updater.progress !== null
+                {updaterStatus === "installing"
+                  ? t("updater.installing", { version: availableVersion })
+                  : updaterProgress !== null
                     ? t("updater.downloading", {
-                        version: updater.version,
-                        progress: updater.progress,
+                        version: availableVersion,
+                        progress: updaterProgress,
                       })
                     : t("updater.downloadingIndeterminate", {
-                        version: updater.version,
+                        version: availableVersion,
                       })}
               </span>
             </div>

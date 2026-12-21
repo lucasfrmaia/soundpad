@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   Info,
   FileText,
@@ -9,29 +9,48 @@ import {
   Copy,
   Check,
   ArrowRight,
+  RefreshCw,
+  Download,
+  CheckCircle2,
+  AlertCircle,
+  Sparkles,
 } from "lucide-react";
 import { useI18n } from "@/i18n";
-import { isTauriRuntime } from "@/services/soundpadApi";
 import { useSoundpadStore } from "@/stores/useSoundpadStore";
+import { useUpdaterStore } from "@/stores/useUpdaterStore";
 
 type AboutTab = "about" | "terms";
 
 export const AboutTermsView: React.FC = () => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const setActiveTab = useSoundpadStore((s) => s.setActiveTab);
   const [subTab, setSubTab] = useState<AboutTab>("about");
   const [copiedDiscord, setCopiedDiscord] = useState(false);
-  const [appVersion, setAppVersion] = useState("1.0.0");
 
-  useEffect(() => {
-    if (!isTauriRuntime()) return;
-    import("@tauri-apps/api/app")
-      .then(({ getVersion }) => getVersion())
-      .then((v) => {
-        if (v) setAppVersion(v);
+  const appVersion = useUpdaterStore((s) => s.currentVersion);
+  const updaterStatus = useUpdaterStore((s) => s.status);
+  const availableVersion = useUpdaterStore((s) => s.availableVersion);
+  const updaterProgress = useUpdaterStore((s) => s.progress);
+  const updaterError = useUpdaterStore((s) => s.errorMessage);
+  const lastCheckedAt = useUpdaterStore((s) => s.lastCheckedAt);
+  const checkForUpdates = useUpdaterStore((s) => s.checkForUpdates);
+  const downloadAndInstallUpdate = useUpdaterStore(
+    (s) => s.downloadAndInstallUpdate
+  );
+
+  const isBusyUpdating =
+    updaterStatus === "checking" ||
+    updaterStatus === "downloading" ||
+    updaterStatus === "installing";
+
+  const formattedLastCheck = lastCheckedAt
+    ? new Date(lastCheckedAt).toLocaleString(locale, {
+        day: "2-digit",
+        month: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
       })
-      .catch(() => {});
-  }, []);
+    : null;
 
   const handleCopyDiscord = async () => {
     try {
@@ -114,6 +133,20 @@ export const AboutTermsView: React.FC = () => {
                     <span className="px-2 py-0.5 rounded-md bg-app-accent/15 border border-app-accent/40 text-[10px] font-mono font-bold text-app-accent">
                       v{appVersion}
                     </span>
+                    {updaterStatus === "up_to_date" && (
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-[10px] font-semibold text-emerald-400 inline-flex items-center gap-1">
+                        <CheckCircle2 className="w-2.5 h-2.5" />
+                        {t("updater.statusUpToDate")}
+                      </span>
+                    )}
+                    {updaterStatus === "available" && availableVersion && (
+                      <span className="px-2 py-0.5 rounded-md bg-app-accent/20 border border-app-accent/55 text-[10px] font-bold text-app-accent inline-flex items-center gap-1">
+                        <Sparkles className="w-2.5 h-2.5" />
+                        {t("updater.statusAvailable", {
+                          version: availableVersion,
+                        })}
+                      </span>
+                    )}
                     <span className="px-2 py-0.5 rounded-md bg-app-inset border border-app-border text-[10px] font-mono text-app-muted">
                       GPL-3.0
                     </span>
@@ -176,7 +209,7 @@ export const AboutTermsView: React.FC = () => {
                   <span>{t("about.versionLabel")}</span>
                 </div>
                 <div className="text-xs font-mono font-bold text-app-text mt-1.5">
-                  1.0.0 ({t("about.licenseLabel")}: GPL v3.0)
+                  v{appVersion} ({t("about.licenseLabel")}: GPL v3.0)
                 </div>
               </div>
 
@@ -192,6 +225,128 @@ export const AboutTermsView: React.FC = () => {
                   github.com/lucasfrmaia/soundpad
                 </div>
               </div>
+            </div>
+
+            {/* Software Updates Card */}
+            <div className="p-4 rounded-xl bg-app-inset border border-app-border space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-bold text-app-text">
+                      {t("updater.sectionTitle")}
+                    </span>
+                    {updaterStatus === "up_to_date" ? (
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-[10px] font-semibold text-emerald-400 inline-flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3" />
+                        {t("updater.statusUpToDate")}
+                      </span>
+                    ) : updaterStatus === "available" && availableVersion ? (
+                      <span className="px-2 py-0.5 rounded-md bg-app-accent/20 border border-app-accent/55 text-[10px] font-bold text-app-accent inline-flex items-center gap-1">
+                        <Sparkles className="w-3 h-3" />
+                        {t("updater.statusAvailable", {
+                          version: availableVersion,
+                        })}
+                      </span>
+                    ) : updaterStatus === "checking" ? (
+                      <span className="px-2 py-0.5 rounded-md bg-app-card border border-app-border text-[10px] font-semibold text-app-muted inline-flex items-center gap-1">
+                        <RefreshCw className="w-3 h-3 animate-spin" />
+                        {t("updater.statusChecking")}
+                      </span>
+                    ) : updaterStatus === "error" ? (
+                      <span className="px-2 py-0.5 rounded-md bg-red-500/15 border border-red-500/40 text-[10px] font-semibold text-red-400 inline-flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3" />
+                        {t("updater.statusError")}
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-md bg-app-card border border-app-border text-[10px] font-mono text-app-muted">
+                        {t("updater.statusNotChecked", { version: appVersion })}
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-[11px] text-app-muted mt-1 leading-relaxed">
+                    {updaterStatus === "up_to_date"
+                      ? t("updater.upToDateDesc", { version: appVersion })
+                      : updaterStatus === "available" && availableVersion
+                        ? t("updater.availableDesc", {
+                            version: availableVersion,
+                          })
+                        : updaterStatus === "checking"
+                          ? t("updater.checkingDesc")
+                          : updaterStatus === "downloading" && availableVersion
+                            ? updaterProgress !== null
+                              ? t("updater.downloading", {
+                                  version: availableVersion,
+                                  progress: updaterProgress,
+                                })
+                              : t("updater.downloadingIndeterminate", {
+                                  version: availableVersion,
+                                })
+                            : updaterStatus === "installing" && availableVersion
+                              ? t("updater.installing", {
+                                  version: availableVersion,
+                                })
+                              : updaterStatus === "error" && updaterError
+                                ? updaterError
+                                : t("updater.idleDesc")}
+                  </p>
+
+                  {formattedLastCheck && (
+                    <div className="text-[10px] text-app-subtle mt-1">
+                      {t("updater.lastChecked", { time: formattedLastCheck })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                  {updaterStatus === "available" && availableVersion && (
+                    <button
+                      type="button"
+                      onClick={() => downloadAndInstallUpdate()}
+                      className="h-8 px-3.5 rounded-lg bg-app-accent hover:brightness-110 text-[#090c05] text-xs font-extrabold flex items-center gap-1.5 shadow-[0_0_16px_rgba(163,230,53,0.22)] transition-all"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>
+                        {t("updater.installAutoBtn", {
+                          version: availableVersion,
+                        })}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={isBusyUpdating}
+                    onClick={() => checkForUpdates({ manual: true })}
+                    className="h-8 px-3 rounded-lg bg-app-card hover:bg-app-hover disabled:opacity-50 disabled:cursor-not-allowed border border-app-border text-xs font-semibold text-app-text flex items-center gap-1.5 transition-colors"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 text-app-accent ${
+                        updaterStatus === "checking" ? "animate-spin" : ""
+                      }`}
+                    />
+                    <span>
+                      {updaterStatus === "checking"
+                        ? t("updater.checkingBtn")
+                        : t("updater.checkBtn")}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {(updaterStatus === "downloading" ||
+                updaterStatus === "installing") && (
+                <div className="w-full h-1.5 rounded-full bg-app-card overflow-hidden border border-app-border">
+                  <div
+                    style={{
+                      width: `${updaterStatus === "installing" ? 100 : (updaterProgress ?? 30)}%`,
+                    }}
+                    className={`h-full bg-app-accent transition-all duration-200 ${
+                      updaterProgress === null ? "animate-pulse" : ""
+                    }`}
+                  />
+                </div>
+              )}
             </div>
           </section>
         )}
