@@ -1,36 +1,57 @@
+use std::fmt;
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
-#[derive(Debug, Error, Serialize, Deserialize, Clone)]
+use crate::i18n::tr;
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(tag = "code", content = "message")]
 pub enum AppError {
-    #[error("Erro no banco de dados: {0}")]
     Database(String),
-
-    #[error("Erro de sistema de arquivos: {0}")]
     Io(String),
-
-    #[error("Formato de áudio não suportado: {0}")]
     UnsupportedFormat(String),
-
-    #[error("Falha ao decodificar áudio: {0}")]
     Decode(String),
-
-    #[error("Erro no dispositivo de áudio: {0}")]
     AudioDevice(String),
-
-    #[error("Erro de validação: {0}")]
     Validation(String),
-
-    #[error("Erro de importação/download: {0}")]
     Download(String),
-
-    #[error("Erro no editor de áudio: {0}")]
     Editor(String),
-
-    #[error("Item não encontrado: {0}")]
     NotFound(String),
 }
+
+impl fmt::Display for AppError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AppError::Database(msg) => {
+                write!(f, "{}: {msg}", tr("Erro no banco de dados", "Database error"))
+            }
+            AppError::Io(msg) => {
+                write!(f, "{}: {msg}", tr("Erro de sistema de arquivos", "File system error"))
+            }
+            AppError::UnsupportedFormat(msg) => {
+                write!(f, "{}: {msg}", tr("Formato de áudio não suportado", "Unsupported audio format"))
+            }
+            AppError::Decode(msg) => {
+                write!(f, "{}: {msg}", tr("Falha ao decodificar áudio", "Failed to decode audio"))
+            }
+            AppError::AudioDevice(msg) => {
+                write!(f, "{}: {msg}", tr("Erro no dispositivo de áudio", "Audio device error"))
+            }
+            AppError::Validation(msg) => {
+                write!(f, "{}: {msg}", tr("Erro de validação", "Validation error"))
+            }
+            AppError::Download(msg) => {
+                write!(f, "{}: {msg}", tr("Erro de importação/download", "Import/download error"))
+            }
+            AppError::Editor(msg) => {
+                write!(f, "{}: {msg}", tr("Erro no editor de áudio", "Audio editor error"))
+            }
+            AppError::NotFound(msg) => {
+                write!(f, "{}: {msg}", tr("Item não encontrado", "Item not found"))
+            }
+        }
+    }
+}
+
+impl std::error::Error for AppError {}
 
 impl From<rusqlite::Error> for AppError {
     fn from(err: rusqlite::Error) -> Self {

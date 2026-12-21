@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::database::{Database, SoundRecord};
 use crate::errors::{AppError, AppResult};
+use crate::i18n::{is_en, tr};
 use crate::library::{import_or_update_single_file, resolve_non_conflicting_path, sanitize_filename};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -139,14 +140,21 @@ impl DownloadManager {
             cmd.creation_flags(0x08000000);
         }
 
-        let out = cmd
-            .output()
-            .map_err(|e| AppError::Download(format!("Erro ao baixar yt-dlp automaticamente: {e}")))?;
+        let out = cmd.output().map_err(|e| {
+            AppError::Download(format!(
+                "{}: {e}",
+                tr("Erro ao baixar yt-dlp automaticamente", "Failed to download yt-dlp automatically")
+            ))
+        })?;
 
         if !out.status.success() || !dest.exists() {
             let err = String::from_utf8_lossy(&out.stderr);
             return Err(AppError::Download(format!(
-                "Não foi possível baixar yt-dlp automaticamente: {}",
+                "{}: {}",
+                tr(
+                    "Não foi possível baixar yt-dlp automaticamente",
+                    "Could not download yt-dlp automatically",
+                ),
                 err.trim()
             )));
         }
@@ -168,17 +176,27 @@ impl DownloadManager {
     pub fn detect_platform_and_validate(url: &str) -> AppResult<String> {
         let trimmed = url.trim();
         if trimmed.is_empty() {
-            return Err(AppError::Validation("Insira uma URL válida.".into()));
+            return Err(AppError::Validation(
+                tr("Insira uma URL válida.", "Please enter a valid URL.").into(),
+            ));
         }
         if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
             return Err(AppError::Validation(
-                "A URL deve iniciar com https:// ou http://".into(),
+                tr(
+                    "A URL deve iniciar com https:// ou http://",
+                    "The URL must start with https:// or http://",
+                )
+                .into(),
             ));
         }
         // Reject shell metacharacters or newline injection
         if trimmed.chars().any(|c| c.is_control() || c == '`' || c == ';') {
             return Err(AppError::Validation(
-                "URL contém caracteres inválidos ou não permitidos.".into(),
+                tr(
+                    "URL contém caracteres inválidos ou não permitidos.",
+                    "URL contains invalid or disallowed characters.",
+                )
+                .into(),
             ));
         }
 
@@ -189,7 +207,11 @@ impl DownloadManager {
             Ok("instagram".to_string())
         } else {
             Err(AppError::Validation(
-                "Plataforma não suportada. Insira um link público do YouTube (vídeo/Shorts) ou Instagram (Reels/Post).".into(),
+                tr(
+                    "Plataforma não suportada. Insira um link público do YouTube (vídeo/Shorts) ou Instagram (Reels/Post).",
+                    "Unsupported platform. Please enter a public YouTube (video/Shorts) or Instagram (Reels/Post) link.",
+                )
+                .into(),
             ))
         }
     }
@@ -198,7 +220,11 @@ impl DownloadManager {
         let platform = Self::detect_platform_and_validate(url)?;
         let yt_dlp = self.resolve_binary("yt-dlp").ok_or_else(|| {
             AppError::Download(
-                "O utilitário 'yt-dlp' não foi encontrado. Clique em 'Instalar yt-dlp' para baixar automaticamente.".into(),
+                tr(
+                    "O utilitário 'yt-dlp' não foi encontrado. Clique em 'Instalar yt-dlp' para baixar automaticamente.",
+                    "The 'yt-dlp' tool was not found. Click 'Install yt-dlp' to download it automatically.",
+                )
+                .into(),
             )
         })?;
 
@@ -219,31 +245,42 @@ impl DownloadManager {
             cmd.creation_flags(0x08000000);
         }
 
-        let output = cmd
-            .output()
-            .map_err(|e| AppError::Download(format!("Erro ao executar yt-dlp: {e}")))?;
+        let output = cmd.output().map_err(|e| {
+            AppError::Download(format!("{}: {e}", tr("Erro ao executar yt-dlp", "Failed to run yt-dlp")))
+        })?;
 
         if !output.status.success() {
             let err_str = String::from_utf8_lossy(&output.stderr);
             return Err(AppError::Download(format!(
-                "Não foi possível extrair informações da mídia (verifique se o link é público): {}",
-                err_str.lines().last().unwrap_or("Erro desconhecido")
+                "{}: {}",
+                tr(
+                    "Não foi possível extrair informações da mídia (verifique se o link é público)",
+                    "Could not extract media info (check that the link is public)",
+                ),
+                err_str
+                    .lines()
+                    .last()
+                    .unwrap_or_else(|| tr("Erro desconhecido", "Unknown error"))
             )));
         }
 
-        let json: serde_json::Value = serde_json::from_slice(&output.stdout)
-            .map_err(|e| AppError::Download(format!("Resposta de metadados inválida: {e}")))?;
+        let json: serde_json::Value = serde_json::from_slice(&output.stdout).map_err(|e| {
+            AppError::Download(format!(
+                "{}: {e}",
+                tr("Resposta de metadados inválida", "Invalid metadata response")
+            ))
+        })?;
 
         let title = json
             .get("title")
             .and_then(|v| v.as_str())
-            .unwrap_or("Áudio Importado")
+            .unwrap_or_else(|| tr("Áudio Importado", "Imported Audio"))
             .to_string();
         let uploader = json
             .get("uploader")
             .or_else(|| json.get("channel"))
             .and_then(|v| v.as_str())
-            .unwrap_or("Criador")
+            .unwrap_or_else(|| tr("Criador", "Creator"))
             .to_string();
         let duration_seconds = json
             .get("duration")
@@ -310,7 +347,11 @@ impl DownloadManager {
         let platform = Self::detect_platform_and_validate(&url)?;
         let yt_dlp = self.resolve_binary("yt-dlp").ok_or_else(|| {
             AppError::Download(
-                "Executável 'yt-dlp' não encontrado. Clique em 'Instalar yt-dlp' na tela de downloads.".into(),
+                tr(
+                    "Executável 'yt-dlp' não encontrado. Clique em 'Instalar yt-dlp' na tela de downloads.",
+                    "Executable 'yt-dlp' not found. Click 'Install yt-dlp' on the downloads screen.",
+                )
+                .into(),
             )
         })?;
         let ffmpeg_bin = self.resolve_binary("ffmpeg");
@@ -329,7 +370,7 @@ impl DownloadManager {
         let task_id = uuid::Uuid::new_v4().to_string();
         let initial_title = explicit_title
             .clone()
-            .unwrap_or_else(|| "Obtendo título do vídeo...".to_string());
+            .unwrap_or_else(|| tr("Obtendo título do vídeo...", "Fetching video title...").to_string());
 
         let initial_status = DownloadTaskStatus {
             task_id: task_id.clone(),
@@ -339,7 +380,7 @@ impl DownloadManager {
             format: format_clean.clone(),
             progress_percent: 2.0,
             status: "fetching".to_string(),
-            status_detail: "Obtendo informações do vídeo...".to_string(),
+            status_detail: tr("Obtendo informações do vídeo...", "Fetching video details...").to_string(),
             imported_sound: None,
             error_message: None,
         };
@@ -360,7 +401,7 @@ impl DownloadManager {
             let resolved_title = match explicit_title {
                 Some(t) => t,
                 None => Self::fetch_video_title_quick(&yt_dlp, &url_clean)
-                    .unwrap_or_else(|| "Áudio Importado".to_string()),
+                    .unwrap_or_else(|| tr("Áudio Importado", "Imported Audio").to_string()),
             };
 
             // Check if cancelled during metadata fetch
@@ -377,7 +418,11 @@ impl DownloadManager {
                 t.title = resolved_title.clone();
                 t.status = "downloading".into();
                 t.progress_percent = 5.0;
-                t.status_detail = format!("Baixando em {}...", target_folder.display());
+                t.status_detail = if is_en() {
+                    format!("Downloading to {}...", target_folder.display())
+                } else {
+                    format!("Baixando em {}...", target_folder.display())
+                };
             }
 
             let safe_stem = sanitize_filename(&resolved_title);
@@ -440,8 +485,11 @@ impl DownloadManager {
                                         if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
                                             if t.status != "cancelled" {
                                                 t.progress_percent = pct.clamp(5.0, 95.0);
-                                                t.status_detail =
-                                                    format!("Baixando áudio ({:.1}%)...", pct);
+                                                t.status_detail = if is_en() {
+                                                    format!("Downloading audio ({:.1}%)...", pct)
+                                                } else {
+                                                    format!("Baixando áudio ({:.1}%)...", pct)
+                                                };
                                             }
                                         }
                                     }
@@ -451,8 +499,11 @@ impl DownloadManager {
                                 if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
                                     t.progress_percent = 96.0;
                                     t.status = "converting".into();
-                                    t.status_detail =
-                                        "Convertendo com FFmpeg para a pasta escolhida...".into();
+                                    t.status_detail = tr(
+                                        "Convertendo com FFmpeg para a pasta escolhida...",
+                                        "Converting with FFmpeg to the selected folder...",
+                                    )
+                                    .into();
                                 }
                             }
                         }
@@ -517,8 +568,11 @@ impl DownloadManager {
                                         if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
                                             t.progress_percent = 100.0;
                                             t.status = "completed".into();
-                                            t.status_detail =
-                                                format!("Salvo em {}", dest_path.display());
+                                            t.status_detail = if is_en() {
+                                                format!("Saved to {}", dest_path.display())
+                                            } else {
+                                                format!("Salvo em {}", dest_path.display())
+                                            };
                                             t.imported_sound = Some(record);
                                         }
                                     }
@@ -526,18 +580,27 @@ impl DownloadManager {
                                         if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
                                             t.status = "failed".into();
                                             t.error_message = Some(err.to_string());
-                                            t.status_detail =
-                                                "Falha ao registrar áudio na biblioteca.".into();
+                                            t.status_detail = tr(
+                                                "Falha ao registrar áudio na biblioteca.",
+                                                "Failed to register audio in library.",
+                                            )
+                                            .into();
                                         }
                                     }
                                 },
                                 Err(err) => {
                                     if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
                                         t.status = "failed".into();
-                                        t.error_message = Some(format!(
-                                            "Não foi possível mover o áudio para a pasta escolhida: {err}"
-                                        ));
-                                        t.status_detail = "Falha ao salvar arquivo final.".into();
+                                        t.error_message = Some(if is_en() {
+                                            format!("Could not move audio to the selected folder: {err}")
+                                        } else {
+                                            format!("Não foi possível mover o áudio para a pasta escolhida: {err}")
+                                        });
+                                        t.status_detail = tr(
+                                            "Falha ao salvar arquivo final.",
+                                            "Failed to save final file.",
+                                        )
+                                        .into();
                                     }
                                 }
                             }
@@ -546,9 +609,17 @@ impl DownloadManager {
                             if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
                                 t.status = "failed".into();
                                 t.error_message = Some(
-                                    "O download terminou, mas o arquivo de áudio convertido não foi encontrado.".into(),
+                                    tr(
+                                        "O download terminou, mas o arquivo de áudio convertido não foi encontrado.",
+                                        "The download finished, but the converted audio file was not found.",
+                                    )
+                                    .into(),
                                 );
-                                t.status_detail = "Falha na conversão do áudio.".into();
+                                t.status_detail = tr(
+                                    "Falha na conversão do áudio.",
+                                    "Audio conversion failed.",
+                                )
+                                .into();
                             }
                         }
                     } else {
@@ -556,9 +627,17 @@ impl DownloadManager {
                         if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
                             t.status = "failed".into();
                             t.error_message = Some(
-                                "O download falhou ou a mídia exige autenticação/permissão.".into(),
+                                tr(
+                                    "O download falhou ou a mídia exige autenticação/permissão.",
+                                    "Download failed or the media requires authentication/permission.",
+                                )
+                                .into(),
                             );
-                            t.status_detail = "Falha na extração da URL.".into();
+                            t.status_detail = tr(
+                                "Falha na extração da URL.",
+                                "URL extraction failed.",
+                            )
+                            .into();
                         }
                     }
                 }
@@ -566,7 +645,10 @@ impl DownloadManager {
                     let _ = std::fs::remove_dir_all(&staging_dir);
                     if let Some(t) = tasks_ref.lock().get_mut(&task_id_worker) {
                         t.status = "failed".into();
-                        t.error_message = Some(format!("Erro ao iniciar processo yt-dlp: {e}"));
+                        t.error_message = Some(format!(
+                            "{}: {e}",
+                            tr("Erro ao iniciar processo yt-dlp", "Failed to start yt-dlp process")
+                        ));
                     }
                 }
             }
@@ -578,7 +660,7 @@ impl DownloadManager {
     pub fn cancel_download(&self, task_id: &str) -> AppResult<()> {
         if let Some(t) = self.tasks.lock().get_mut(task_id) {
             t.status = "cancelled".into();
-            t.status_detail = "Download cancelado pelo usuário.".into();
+            t.status_detail = tr("Download cancelado pelo usuário.", "Download cancelled by user.").into();
         }
         if let Some(child_arc) = self.children.lock().remove(task_id) {
             if let Some(mut child) = child_arc.lock().take() {

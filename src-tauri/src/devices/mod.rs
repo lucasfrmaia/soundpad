@@ -2,6 +2,7 @@ use cpal::traits::{DeviceTrait, HostTrait};
 use serde::{Deserialize, Serialize};
 
 use crate::errors::{AppError, AppResult};
+use crate::i18n::{is_en, tr};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AudioDeviceInfo {
@@ -40,9 +41,13 @@ pub fn enumerate_output_devices() -> AppResult<Vec<AudioDeviceInfo>> {
         .default_output_device()
         .and_then(|d| d.name().ok());
 
-    let devices_iter = host
-        .output_devices()
-        .map_err(|e| AppError::AudioDevice(format!("Falha ao enumerar dispositivos de saída: {e}")))?;
+    let devices_iter = host.output_devices().map_err(|e| {
+        AppError::AudioDevice(if is_en() {
+            format!("Failed to list output devices: {e}")
+        } else {
+            format!("Falha ao enumerar dispositivos de saída: {e}")
+        })
+    })?;
 
     let mut result = Vec::new();
     for dev in devices_iter {
@@ -84,9 +89,13 @@ pub fn enumerate_input_devices() -> AppResult<Vec<AudioDeviceInfo>> {
         .default_input_device()
         .and_then(|d| d.name().ok());
 
-    let devices_iter = host
-        .input_devices()
-        .map_err(|e| AppError::AudioDevice(format!("Falha ao enumerar microfones de entrada: {e}")))?;
+    let devices_iter = host.input_devices().map_err(|e| {
+        AppError::AudioDevice(if is_en() {
+            format!("Failed to list input microphones: {e}")
+        } else {
+            format!("Falha ao enumerar microfones de entrada: {e}")
+        })
+    })?;
 
     let mut result = Vec::new();
     for dev in devices_iter {
@@ -136,15 +145,26 @@ pub fn inspect_vb_cable_status() -> AppResult<VbCableStatus> {
     let (detected, diagnostic_message) = if let Some(ref cable) = cable_input {
         (
             true,
-            format!(
-                "VB-CABLE detectado ({} @ {} Hz). Selecione 'CABLE Input' abaixo e configure o Windows/Discord/Gravador para usar 'CABLE Output (VB-Audio Virtual Cable)' como Microfone.",
-                cable.name, cable.sample_rate
-            ),
+            if is_en() {
+                format!(
+                    "VB-CABLE detected ({} @ {} Hz). Select 'CABLE Input' below and set Windows/Discord/Recorder to use 'CABLE Output (VB-Audio Virtual Cable)' as your Microphone.",
+                    cable.name, cable.sample_rate
+                )
+            } else {
+                format!(
+                    "VB-CABLE detectado ({} @ {} Hz). Selecione 'CABLE Input' abaixo e configure o Windows/Discord/Gravador para usar 'CABLE Output (VB-Audio Virtual Cable)' como Microfone.",
+                    cable.name, cable.sample_rate
+                )
+            },
         )
     } else {
         (
             false,
-            "Driver VB-CABLE (CABLE Input) não encontrado no sistema. Você pode reproduzir no dispositivo padrão ou instalar o VB-CABLE para rotear o áudio para o microfone virtual.".to_string(),
+            tr(
+                "Driver VB-CABLE (CABLE Input) não encontrado no sistema. Você pode reproduzir no dispositivo padrão ou instalar o VB-CABLE para rotear o áudio para o microfone virtual.",
+                "VB-CABLE driver (CABLE Input) was not found on this system. You can play on your default device or install VB-CABLE to route audio into the virtual microphone.",
+            )
+            .to_string(),
         )
     };
 
@@ -305,7 +325,7 @@ mod win_listen {
             };
 
             let friendly_name = read_prop_string(&store, &PKEY_DEVICE_FRIENDLY_NAME)
-                .unwrap_or_else(|| "Microfone".to_string());
+                .unwrap_or_else(|| crate::i18n::tr("Microfone", "Microphone").to_string());
 
             // Skip CABLE Output itself (we only check physical mics forwarding INTO CABLE Input)
             if is_vb_cable_device_name(&friendly_name) {

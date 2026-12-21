@@ -6,6 +6,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::errors::{AppError, AppResult};
+use crate::i18n::{is_en, tr};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RunningAppInfo {
@@ -85,7 +86,11 @@ impl AppAudioCapture {
         {
             let _ = (pid, app_name, target_sr, queue);
             return Err(AppError::AudioDevice(
-                "Captura de áudio por aplicativo requer Windows 10/11.".into(),
+                tr(
+                    "Captura de áudio por aplicativo requer Windows 10/11.",
+                    "Per-application audio capture requires Windows 10/11.",
+                )
+                .into(),
             ));
         }
 
@@ -113,7 +118,12 @@ impl AppAudioCapture {
                         ready_tx,
                     );
                 })
-                .map_err(|e| AppError::AudioDevice(format!("Falha ao iniciar thread de captura: {e}")))?;
+                .map_err(|e| {
+                    AppError::AudioDevice(format!(
+                        "{}: {e}",
+                        tr("Falha ao iniciar thread de captura", "Failed to start capture thread")
+                    ))
+                })?;
 
             match ready_rx.recv_timeout(std::time::Duration::from_secs(5)) {
                 Ok(Ok(())) => {
@@ -134,7 +144,11 @@ impl AppAudioCapture {
                 Err(_) => {
                     running.store(false, Ordering::SeqCst);
                     let _ = handle.join();
-                    let msg = "Tempo esgotado ao ativar captura WASAPI do processo.".to_string();
+                    let msg = tr(
+                        "Tempo esgotado ao ativar captura WASAPI do processo.",
+                        "Timed out activating WASAPI process capture.",
+                    )
+                    .to_string();
                     *self.last_error.lock() = Some(msg.clone());
                     Err(AppError::AudioDevice(msg))
                 }
@@ -637,8 +651,12 @@ mod win_impl {
             p_blob_data: &mut activation_params as *mut AUDIOCLIENT_ACTIVATION_PARAMS as *mut u8,
         };
 
-        let activate_event = CreateEventW(None, false, false, PCWSTR::null())
-            .map_err(|e| format!("Falha ao criar evento de ativação WASAPI: {e}"))?;
+        let activate_event = CreateEventW(None, false, false, PCWSTR::null()).map_err(|e| {
+            format!(
+                "{}: {e}",
+                tr("Falha ao criar evento de ativação WASAPI", "Failed to create WASAPI activation event")
+            )
+        })?;
 
         let handler: IActivateAudioInterfaceCompletionHandler = ActivationHandler {
             event: activate_event.0,
@@ -654,27 +672,56 @@ mod win_impl {
         )
         .map_err(|e| {
             let _ = CloseHandle(activate_event);
-            format!("Falha ao iniciar captura WASAPI do processo (PID {pid}): {e}")
+            if is_en() {
+                format!("Failed to start WASAPI capture for process (PID {pid}): {e}")
+            } else {
+                format!("Falha ao iniciar captura WASAPI do processo (PID {pid}): {e}")
+            }
         })?;
 
         let wait_res = WaitForSingleObject(activate_event, 4000);
         let _ = CloseHandle(activate_event);
         if wait_res != WAIT_OBJECT_0 {
-            return Err("Tempo esgotado aguardando ActivateAudioInterfaceAsync.".into());
+            return Err(
+                tr(
+                    "Tempo esgotado aguardando ActivateAudioInterfaceAsync.",
+                    "Timed out waiting for ActivateAudioInterfaceAsync.",
+                )
+                .into(),
+            );
         }
 
         let mut activate_hr = HRESULT(0);
         let mut activated_unknown = None;
-        op.GetActivateResult(&mut activate_hr, &mut activated_unknown)
-            .map_err(|e| format!("GetActivateResult falhou: {e}"))?;
-        activate_hr
-            .ok()
-            .map_err(|e| format!("Windows recusou captura do processo PID {pid}: {e}"))?;
+        op.GetActivateResult(&mut activate_hr, &mut activated_unknown).map_err(|e| {
+            format!(
+                "{}: {e}",
+                tr("GetActivateResult falhou", "GetActivateResult failed")
+            )
+        })?;
+        activate_hr.ok().map_err(|e| {
+            if is_en() {
+                format!("Windows refused capture for process PID {pid}: {e}")
+            } else {
+                format!("Windows recusou captura do processo PID {pid}: {e}")
+            }
+        })?;
 
         let audio_client: IAudioClient = activated_unknown
-            .ok_or_else(|| "Interface IAudioClient retornada vazia.".to_string())?
+            .ok_or_else(|| {
+                tr(
+                    "Interface IAudioClient retornada vazia.",
+                    "Returned IAudioClient interface was empty.",
+                )
+                .to_string()
+            })?
             .cast()
-            .map_err(|e| format!("Falha ao converter para IAudioClient: {e}"))?;
+            .map_err(|e| {
+                format!(
+                    "{}: {e}",
+                    tr("Falha ao converter para IAudioClient", "Failed to cast to IAudioClient")
+                )
+            })?;
 
         // Request stereo 32-bit IEEE Float at the exact target sample rate (matching VB-CABLE)
         let capture_sr = target_sr.max(44100);
@@ -697,27 +744,43 @@ mod win_impl {
                 &format_ex,
                 None,
             )
-            .map_err(|e| format!("IAudioClient::Initialize falhou para PID {pid}: {e}"))?;
+            .map_err(|e| {
+                if is_en() {
+                    format!("IAudioClient::Initialize failed for PID {pid}: {e}")
+                } else {
+                    format!("IAudioClient::Initialize falhou para PID {pid}: {e}")
+                }
+            })?;
 
-        let sample_event = CreateEventW(None, false, false, PCWSTR::null())
-            .map_err(|e| format!("Falha ao criar evento de buffer WASAPI: {e}"))?;
+        let sample_event = CreateEventW(None, false, false, PCWSTR::null()).map_err(|e| {
+            format!(
+                "{}: {e}",
+                tr("Falha ao criar evento de buffer WASAPI", "Failed to create WASAPI buffer event")
+            )
+        })?;
 
         if let Err(e) = audio_client.SetEventHandle(sample_event) {
             let _ = CloseHandle(sample_event);
-            return Err(format!("SetEventHandle falhou: {e}"));
+            return Err(format!("{}: {e}", tr("SetEventHandle falhou", "SetEventHandle failed")));
         }
 
         let capture_client: IAudioCaptureClient = match audio_client.GetService() {
             Ok(c) => c,
             Err(e) => {
                 let _ = CloseHandle(sample_event);
-                return Err(format!("GetService(IAudioCaptureClient) falhou: {e}"));
+                return Err(format!(
+                    "{}: {e}",
+                    tr("GetService(IAudioCaptureClient) falhou", "GetService(IAudioCaptureClient) failed")
+                ));
             }
         };
 
         if let Err(e) = audio_client.Start() {
             let _ = CloseHandle(sample_event);
-            return Err(format!("IAudioClient::Start falhou: {e}"));
+            return Err(format!(
+                "{}: {e}",
+                tr("IAudioClient::Start falhou", "IAudioClient::Start failed")
+            ));
         }
 
         // Signal caller that capture is live!

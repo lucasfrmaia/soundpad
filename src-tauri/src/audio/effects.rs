@@ -19,6 +19,23 @@ pub fn perceptual_volume_gain(slider_level: f32) -> f32 {
     }
 }
 
+/// Converts the relative headphone monitor slider level (`0.0 ..= 2.0`, i.e. 0%..200%)
+/// into a smooth perceptual multiplier referenced to the sound played into the microphone:
+/// - 0%   -> 0.00x (muted)
+/// - 50%  -> 0.25x (-12 dB quieter than mic audio)
+/// - 100% -> 1.00x (exact normal volume of the audio played into the microphone)
+/// - 150% -> 2.25x (+7 dB boost on headphones)
+/// - 200% -> 4.00x (+12 dB boost on headphones, protected by the monitor soft limiter)
+#[inline]
+pub fn monitor_relative_gain(slider_level: f32) -> f32 {
+    let x = slider_level.clamp(0.0, 2.0);
+    if x <= 0.0001 {
+        0.0
+    } else {
+        x * x
+    }
+}
+
 /// Broadcast/VoIP headroom calibration for Soundpad audio injected into microphone endpoints
 /// (CABLE Input / Capture APO). Keeps 100% volume crisp & punchy (-2.5 dBFS) without
 /// overdriving Discord's Opus voice encoder or Windows mic capture gain.

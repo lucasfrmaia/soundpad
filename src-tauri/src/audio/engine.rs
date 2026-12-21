@@ -20,6 +20,7 @@ use crate::audio::output::{
 use crate::audio::playback::{ActiveVoice, PlaybackVoiceStatus};
 use crate::devices::{detect_windows_listen_to_vb_cable, is_vb_cable_device_name};
 use crate::errors::AppResult;
+use crate::i18n::{is_en, tr};
 use crate::settings::{AppSettings, AudioRoutingMode};
 
 #[derive(Clone, PartialEq, Eq)]
@@ -93,12 +94,14 @@ impl AudioEngine {
         ));
         let speed_generations = Arc::new(Mutex::new(HashMap::new()));
         let sample_rate = Arc::new(Mutex::new(48000u32));
-        let active_device_label = Arc::new(Mutex::new("Inicializando áudio...".to_string()));
+        let active_device_label = Arc::new(Mutex::new(
+            tr("Inicializando áudio...", "Initializing audio...").to_string(),
+        ));
         let mic_gain_bits = Arc::new(AtomicU32::new(
             initial_settings.mic_volume.clamp(0.0, 1.0).to_bits(),
         ));
         let monitor_gain_bits = Arc::new(AtomicU32::new(
-            initial_settings.monitor_volume.clamp(0.0, 1.0).to_bits(),
+            initial_settings.monitor_volume.clamp(0.0, 2.0).to_bits(),
         ));
         let monitor_gain_thread = monitor_gain_bits.clone();
         let monitor_enabled_atomic = Arc::new(AtomicBool::new(
@@ -169,14 +172,21 @@ impl AudioEngine {
                                             "[Vortex APO] Falha ao iniciar host APO em '{}': {}",
                                             resolved_name, err
                                         );
-                                        *label_thread.lock() =
-                                            format!("Erro APO em {} ({})", resolved_name, err);
+                                        *label_thread.lock() = if is_en() {
+                                            format!("APO error on {resolved_name} ({err})")
+                                        } else {
+                                            format!("Erro APO em {resolved_name} ({err})")
+                                        };
                                     }
                                 }
                             }
                             Err(err) => {
                                 eprintln!("[Vortex APO] Nenhum dispositivo de saída: {}", err);
-                                *label_thread.lock() = "Sem dispositivo de saída".to_string();
+                                *label_thread.lock() = tr(
+                                    "Sem dispositivo de saída",
+                                    "No output device",
+                                )
+                                .to_string();
                             }
                         }
                         return;
@@ -299,14 +309,21 @@ impl AudioEngine {
                                         "[Vortex Audio] Falha ao abrir saída principal '{}': {}",
                                         resolved_name, err
                                     );
-                                    *label_thread.lock() =
-                                        format!("Erro em {} ({})", resolved_name, err);
+                                    *label_thread.lock() = if is_en() {
+                                        format!("Error on {resolved_name} ({err})")
+                                    } else {
+                                        format!("Erro em {resolved_name} ({err})")
+                                    };
                                 }
                             }
                         }
                         Err(err) => {
                             eprintln!("[Vortex Audio] Nenhum dispositivo de saída: {}", err);
-                            *label_thread.lock() = "Sem dispositivo de saída".to_string();
+                            *label_thread.lock() = tr(
+                                "Sem dispositivo de saída",
+                                "No output device",
+                            )
+                            .to_string();
                         }
                     }
                 };
@@ -556,7 +573,7 @@ impl AudioEngine {
             Ordering::Relaxed,
         );
         self.monitor_gain_bits.store(
-            settings.monitor_volume.clamp(0.0, 1.0).to_bits(),
+            settings.monitor_volume.clamp(0.0, 2.0).to_bits(),
             Ordering::Relaxed,
         );
         self.monitor_enabled_atomic

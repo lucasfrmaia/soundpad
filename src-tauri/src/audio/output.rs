@@ -10,6 +10,7 @@ use crate::audio::effects::{perceptual_volume_gain, SOUNDPAD_MIC_HEADROOM};
 use crate::audio::mixer::AudioMixer;
 use crate::devices::is_vb_cable_device_name;
 use crate::errors::{AppError, AppResult};
+use crate::i18n::tr;
 
 /// Finds primary output device.
 /// If `device_name` is None/"default", automatically prefers VB-CABLE (`CABLE Input`) when available,
@@ -54,12 +55,16 @@ pub fn find_primary_output_device(device_name: Option<&str>) -> AppResult<(Devic
         .default_output_device()
         .ok_or_else(|| {
             AppError::AudioDevice(
-                "Nenhum dispositivo de saída de áudio encontrado no Windows".into(),
+                tr(
+                    "Nenhum dispositivo de saída de áudio encontrado no Windows",
+                    "No audio output device found in Windows",
+                )
+                .into(),
             )
         })?;
     let name = default_dev
         .name()
-        .unwrap_or_else(|_| "Dispositivo Padrão".into());
+        .unwrap_or_else(|_| tr("Dispositivo Padrão", "Default Device").into());
     Ok((default_dev, name))
 }
 
@@ -188,7 +193,7 @@ fn render_apo_block(
     apo_buf.fill(0.0);
 
     let effective_mon_gain = if monitor_enabled.load(Ordering::Relaxed) {
-        f32::from_bits(monitor_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 1.0)
+        f32::from_bits(monitor_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 2.0)
     } else {
         0.0
     };
@@ -247,9 +252,12 @@ pub fn build_apo_host_stream(
     app_queue: Option<Arc<Mutex<VecDeque<f32>>>>,
     app_gain_bits: Arc<AtomicU32>,
 ) -> AppResult<(Stream, u32)> {
-    let supported_cfg = device
-        .default_output_config()
-        .map_err(|e| AppError::AudioDevice(format!("Configuração de saída APO inválida: {e}")))?;
+    let supported_cfg = device.default_output_config().map_err(|e| {
+        AppError::AudioDevice(format!(
+            "{}: {e}",
+            tr("Configuração de saída APO inválida", "Invalid APO output configuration")
+        ))
+    })?;
 
     let sample_rate = supported_cfg.sample_rate().0;
     let channels = supported_cfg.channels() as usize;
@@ -289,7 +297,7 @@ pub fn build_apo_host_stream(
                     err_fn,
                     None,
                 )
-                .map_err(|e| AppError::AudioDevice(format!("Falha ao iniciar stream APO F32: {e}")))?
+                .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Falha ao iniciar stream APO F32", "Failed to start APO F32 stream"))))?
         }
         SampleFormat::I16 => {
             let mut soundpad_buf = Vec::<f32>::with_capacity(4096);
@@ -319,7 +327,7 @@ pub fn build_apo_host_stream(
                     err_fn,
                     None,
                 )
-                .map_err(|e| AppError::AudioDevice(format!("Falha ao iniciar stream APO I16: {e}")))?
+                .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Falha ao iniciar stream APO I16", "Failed to start APO I16 stream"))))?
         }
         SampleFormat::I32 => {
             let mut soundpad_buf = Vec::<f32>::with_capacity(4096);
@@ -349,7 +357,7 @@ pub fn build_apo_host_stream(
                     err_fn,
                     None,
                 )
-                .map_err(|e| AppError::AudioDevice(format!("Falha ao iniciar stream APO I32: {e}")))?
+                .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Falha ao iniciar stream APO I32", "Failed to start APO I32 stream"))))?
         }
         SampleFormat::U16 => {
             let mut soundpad_buf = Vec::<f32>::with_capacity(4096);
@@ -379,18 +387,22 @@ pub fn build_apo_host_stream(
                     err_fn,
                     None,
                 )
-                .map_err(|e| AppError::AudioDevice(format!("Falha ao iniciar stream APO U16: {e}")))?
+                .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Falha ao iniciar stream APO U16", "Failed to start APO U16 stream"))))?
         }
         other => {
             return Err(AppError::AudioDevice(format!(
-                "Formato de saída APO não suportado: {other:?}"
+                "{}: {other:?}",
+                tr("Formato de saída APO não suportado", "Unsupported APO output format")
             )))
         }
     };
 
-    stream
-        .play()
-        .map_err(|e| AppError::AudioDevice(format!("Não foi possível ativar stream APO: {e}")))?;
+    stream.play().map_err(|e| {
+        AppError::AudioDevice(format!(
+            "{}: {e}",
+            tr("Não foi possível ativar stream APO", "Could not start APO stream")
+        ))
+    })?;
 
     Ok((stream, sample_rate))
 }
@@ -420,7 +432,7 @@ fn render_primary_block(
     monitor_buf.fill(0.0);
 
     let effective_mon_gain = if monitor_enabled.load(Ordering::Relaxed) {
-        f32::from_bits(monitor_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 1.0)
+        f32::from_bits(monitor_gain_bits.load(Ordering::Relaxed)).clamp(0.0, 2.0)
     } else {
         0.0
     };
@@ -495,9 +507,12 @@ pub fn build_primary_stream(
     app_queue: Option<Arc<Mutex<VecDeque<f32>>>>,
     app_gain_bits: Arc<AtomicU32>,
 ) -> AppResult<(Stream, u32)> {
-    let supported_cfg = device
-        .default_output_config()
-        .map_err(|e| AppError::AudioDevice(format!("Configuração de saída inválida: {e}")))?;
+    let supported_cfg = device.default_output_config().map_err(|e| {
+        AppError::AudioDevice(format!(
+            "{}: {e}",
+            tr("Configuração de saída inválida", "Invalid output configuration")
+        ))
+    })?;
 
     let sample_rate = supported_cfg.sample_rate().0;
     let channels = supported_cfg.channels() as usize;
@@ -536,7 +551,7 @@ pub fn build_primary_stream(
                     err_fn,
                     None,
                 )
-                .map_err(|e| AppError::AudioDevice(format!("Falha ao iniciar stream F32: {e}")))?
+                .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Falha ao iniciar stream F32", "Failed to start F32 stream"))))?
         }
         SampleFormat::I16 => {
             let mut stereo_buf = Vec::<f32>::with_capacity(4096);
@@ -565,7 +580,7 @@ pub fn build_primary_stream(
                     err_fn,
                     None,
                 )
-                .map_err(|e| AppError::AudioDevice(format!("Falha ao iniciar stream I16: {e}")))?
+                .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Falha ao iniciar stream I16", "Failed to start I16 stream"))))?
         }
         SampleFormat::I32 => {
             let mut stereo_buf = Vec::<f32>::with_capacity(4096);
@@ -594,7 +609,7 @@ pub fn build_primary_stream(
                     err_fn,
                     None,
                 )
-                .map_err(|e| AppError::AudioDevice(format!("Falha ao iniciar stream I32: {e}")))?
+                .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Falha ao iniciar stream I32", "Failed to start I32 stream"))))?
         }
         SampleFormat::U16 => {
             let mut stereo_buf = Vec::<f32>::with_capacity(4096);
@@ -623,18 +638,22 @@ pub fn build_primary_stream(
                     err_fn,
                     None,
                 )
-                .map_err(|e| AppError::AudioDevice(format!("Falha ao iniciar stream U16: {e}")))?
+                .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Falha ao iniciar stream U16", "Failed to start U16 stream"))))?
         }
         other => {
             return Err(AppError::AudioDevice(format!(
-                "Formato de amostra do dispositivo não suportado: {other:?}"
+                "{}: {other:?}",
+                tr("Formato de amostra do dispositivo não suportado", "Unsupported device sample format")
             )))
         }
     };
 
-    stream
-        .play()
-        .map_err(|e| AppError::AudioDevice(format!("Não foi possível ativar stream: {e}")))?;
+    stream.play().map_err(|e| {
+        AppError::AudioDevice(format!(
+            "{}: {e}",
+            tr("Não foi possível ativar stream", "Could not start audio stream")
+        ))
+    })?;
 
     Ok((stream, sample_rate))
 }
@@ -696,9 +715,12 @@ pub fn build_monitor_stream(
     monitor_gain_bits: Arc<AtomicU32>,
     source_sample_rate: u32,
 ) -> AppResult<Stream> {
-    let supported_cfg = device
-        .default_output_config()
-        .map_err(|e| AppError::AudioDevice(format!("Configuração de monitoramento inválida: {e}")))?;
+    let supported_cfg = device.default_output_config().map_err(|e| {
+        AppError::AudioDevice(format!(
+            "{}: {e}",
+            tr("Configuração de monitoramento inválida", "Invalid monitor configuration")
+        ))
+    })?;
 
     let dst_sr = supported_cfg.sample_rate().0;
     let channels = supported_cfg.channels() as usize;
@@ -734,7 +756,7 @@ pub fn build_monitor_stream(
                     err_fn,
                     None,
                 )
-                .map_err(|e| AppError::AudioDevice(format!("Erro no stream de monitoramento F32: {e}")))?
+                .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Erro no stream de monitoramento F32", "Monitor F32 stream error"))))?
         }
         SampleFormat::I16 => {
             let mut stereo_buf = Vec::<f32>::with_capacity(4096);
@@ -760,7 +782,7 @@ pub fn build_monitor_stream(
                     err_fn,
                     None,
                 )
-                .map_err(|e| AppError::AudioDevice(format!("Erro no stream de monitoramento I16: {e}")))?
+                .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Erro no stream de monitoramento I16", "Monitor I16 stream error"))))?
         }
         SampleFormat::I32 => {
             let mut stereo_buf = Vec::<f32>::with_capacity(4096);
@@ -786,7 +808,7 @@ pub fn build_monitor_stream(
                     err_fn,
                     None,
                 )
-                .map_err(|e| AppError::AudioDevice(format!("Erro no stream de monitoramento I32: {e}")))?
+                .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Erro no stream de monitoramento I32", "Monitor I32 stream error"))))?
         }
         SampleFormat::U16 => {
             let mut stereo_buf = Vec::<f32>::with_capacity(4096);
@@ -812,18 +834,22 @@ pub fn build_monitor_stream(
                     err_fn,
                     None,
                 )
-                .map_err(|e| AppError::AudioDevice(format!("Erro no stream de monitoramento U16: {e}")))?
+                .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Erro no stream de monitoramento U16", "Monitor U16 stream error"))))?
         }
         other => {
             return Err(AppError::AudioDevice(format!(
-                "Formato de monitoramento não suportado: {other:?}"
+                "{}: {other:?}",
+                tr("Formato de monitoramento não suportado", "Unsupported monitor format")
             )))
         }
     };
 
-    stream
-        .play()
-        .map_err(|e| AppError::AudioDevice(format!("Erro ao tocar monitoramento: {e}")))?;
+    stream.play().map_err(|e| {
+        AppError::AudioDevice(format!(
+            "{}: {e}",
+            tr("Erro ao tocar monitoramento", "Failed to start monitor playback")
+        ))
+    })?;
     Ok(stream)
 }
 
@@ -834,9 +860,12 @@ pub fn build_mic_input_stream(
     mic_queue: Arc<Mutex<VecDeque<f32>>>,
     target_sr: u32,
 ) -> AppResult<Stream> {
-    let supported_cfg = device
-        .default_input_config()
-        .map_err(|e| AppError::AudioDevice(format!("Configuração do microfone inválida: {e}")))?;
+    let supported_cfg = device.default_input_config().map_err(|e| {
+        AppError::AudioDevice(format!(
+            "{}: {e}",
+            tr("Configuração do microfone inválida", "Invalid microphone configuration")
+        ))
+    })?;
 
     let src_sr = supported_cfg.sample_rate().0;
     let channels = supported_cfg.channels() as usize;
@@ -906,7 +935,7 @@ pub fn build_mic_input_stream(
                     err_fn,
                     None,
                 )
-                .map_err(|e| AppError::AudioDevice(format!("Erro ao abrir microfone F32: {e}")))?
+                .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Erro ao abrir microfone F32", "Failed to open microphone F32"))))?
         }
         SampleFormat::I16 => {
             let mut stereo_tmp = Vec::<f32>::with_capacity(2048);
@@ -932,7 +961,7 @@ pub fn build_mic_input_stream(
                     err_fn,
                     None,
                 )
-                .map_err(|e| AppError::AudioDevice(format!("Erro ao abrir microfone I16: {e}")))?
+                .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Erro ao abrir microfone I16", "Failed to open microphone I16"))))?
         }
         SampleFormat::I32 => {
             let mut stereo_tmp = Vec::<f32>::with_capacity(2048);
@@ -958,7 +987,7 @@ pub fn build_mic_input_stream(
                     err_fn,
                     None,
                 )
-                .map_err(|e| AppError::AudioDevice(format!("Erro ao abrir microfone I32: {e}")))?
+                .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Erro ao abrir microfone I32", "Failed to open microphone I32"))))?
         }
         SampleFormat::U16 => {
             let mut stereo_tmp = Vec::<f32>::with_capacity(2048);
@@ -984,18 +1013,22 @@ pub fn build_mic_input_stream(
                     err_fn,
                     None,
                 )
-                .map_err(|e| AppError::AudioDevice(format!("Erro ao abrir microfone U16: {e}")))?
+                .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Erro ao abrir microfone U16", "Failed to open microphone U16"))))?
         }
         other => {
             return Err(AppError::AudioDevice(format!(
-                "Formato do microfone não suportado: {other:?}"
+                "{}: {other:?}",
+                tr("Formato do microfone não suportado", "Unsupported microphone format")
             )))
         }
     };
 
-    stream
-        .play()
-        .map_err(|e| AppError::AudioDevice(format!("Erro ao iniciar captura do microfone: {e}")))?;
+    stream.play().map_err(|e| {
+        AppError::AudioDevice(format!(
+            "{}: {e}",
+            tr("Erro ao iniciar captura do microfone", "Failed to start microphone capture")
+        ))
+    })?;
     Ok(stream)
 }
 

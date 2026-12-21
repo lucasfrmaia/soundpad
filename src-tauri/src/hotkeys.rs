@@ -8,6 +8,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::commands::AppState;
 use crate::errors::{AppError, AppResult};
+use crate::i18n::{is_en, tr};
 
 /// Serializes all OS global-shortcut sync/suspend operations so rapid updates never race.
 static HOTKEY_SYNC_LOCK: Mutex<()> = Mutex::new(());
@@ -17,12 +18,20 @@ static HOTKEY_SYNC_LOCK: Mutex<()> = Mutex::new(());
 pub fn parse_shortcut(combo: &str) -> AppResult<Shortcut> {
     let trimmed = combo.trim();
     if trimmed.is_empty() {
-        return Err(AppError::Validation("O atalho não pode ser vazio.".into()));
+        return Err(AppError::Validation(
+            tr("O atalho não pode ser vazio.", "The shortcut cannot be empty.").into(),
+        ));
     }
     Shortcut::from_str(trimmed).map_err(|_| {
-        AppError::Validation(format!(
-            "Atalho \"{trimmed}\" não é suportado pelo Windows. Tente combinações como Ctrl+Alt+1, Alt+Shift+S, F8 ou Numpad1."
-        ))
+        AppError::Validation(if is_en() {
+            format!(
+                "Shortcut \"{trimmed}\" is not supported by Windows. Try combinations like Ctrl+Alt+1, Alt+Shift+S, F8, or Numpad1."
+            )
+        } else {
+            format!(
+                "Atalho \"{trimmed}\" não é suportado pelo Windows. Tente combinações como Ctrl+Alt+1, Alt+Shift+S, F8 ou Numpad1."
+            )
+        })
     })
 }
 
@@ -124,9 +133,15 @@ pub fn validate_and_sync_shortcut(app: &AppHandle, combo: &str) -> AppResult<()>
         // Restore existing shortcuts before surfacing the error
         drop(_guard);
         let _ = sync_global_shortcuts(app);
-        return Err(AppError::Validation(format!(
-            "O Windows não permitiu registrar o atalho \"{combo}\" (pode estar em uso por outro programa): {err}"
-        )));
+        return Err(AppError::Validation(if is_en() {
+            format!(
+                "Windows did not allow registering shortcut \"{combo}\" (it may already be in use by another app): {err}"
+            )
+        } else {
+            format!(
+                "O Windows não permitiu registrar o atalho \"{combo}\" (pode estar em uso por outro programa): {err}"
+            )
+        }));
     }
     let _ = gs.unregister(shortcut);
 

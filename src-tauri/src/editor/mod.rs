@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::audio::decoder::{compute_waveform_peaks, decode_audio_file, resample_stereo_linear};
 use crate::database::{Database, SoundRecord, WaveformCacheRecord};
 use crate::errors::{AppError, AppResult};
+use crate::i18n::{is_en, tr};
 use crate::library::{import_or_update_single_file, resolve_non_conflicting_path, sanitize_filename};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -49,10 +50,11 @@ pub fn load_editor_waveform(db: &Database, sound_id: &str) -> AppResult<EditorWa
     let sound = db.get_sound(sound_id)?;
     let path = Path::new(&sound.file_path);
     if !path.exists() {
-        return Err(AppError::NotFound(format!(
-            "Arquivo de áudio original não encontrado em {}",
-            sound.file_path
-        )));
+        return Err(AppError::NotFound(if is_en() {
+            format!("Original audio file not found at {}", sound.file_path)
+        } else {
+            format!("Arquivo de áudio original não encontrado em {}", sound.file_path)
+        }));
     }
 
     let decoded = decode_audio_file(path, sound.sample_rate.max(44100))?;
@@ -221,17 +223,22 @@ pub fn export_edited_timeline(
 ) -> AppResult<SoundRecord> {
     if clips.is_empty() {
         return Err(AppError::Editor(
-            "A timeline está vazia. Mantenha ao menos um segmento para exportar.".into(),
+            tr(
+                "A timeline está vazia. Mantenha ao menos um segmento para exportar.",
+                "The timeline is empty. Keep at least one clip to export.",
+            )
+            .into(),
         ));
     }
 
     let original = db.get_sound(sound_id)?;
     let src_path = PathBuf::from(&original.file_path);
     if !src_path.exists() {
-        return Err(AppError::NotFound(format!(
-            "Arquivo original não encontrado: {}",
-            original.file_path
-        )));
+        return Err(AppError::NotFound(if is_en() {
+            format!("Original file not found: {}", original.file_path)
+        } else {
+            format!("Arquivo original não encontrado: {}", original.file_path)
+        }));
     }
 
     let sample_rate = original.sample_rate.max(44100);
@@ -240,13 +247,17 @@ pub fn export_edited_timeline(
 
     if assembled.is_empty() {
         return Err(AppError::Editor(
-            "Nenhum dado de áudio resultante após processar os segmentos.".into(),
+            tr(
+                "Nenhum dado de áudio resultante após processar os segmentos.",
+                "No audio data produced after processing the timeline clips.",
+            )
+            .into(),
         ));
     }
 
     let parent_dir = src_path
         .parent()
-        .ok_or_else(|| AppError::Editor("Pasta de destino inválida".into()))?;
+        .ok_or_else(|| AppError::Editor(tr("Pasta de destino inválida", "Invalid destination folder").into()))?;
 
     let target_path = if replace_original {
         // If original is already .wav, overwrite directly via temp file; otherwise write WAV or convert via ffmpeg
@@ -257,9 +268,14 @@ pub fn export_edited_timeline(
             src_path.clone()
         }
     } else {
+        let default_edited_title = format!(
+            "{} ({})",
+            original.title,
+            tr("Editado", "Edited")
+        );
         let base_title = new_title
             .as_deref()
-            .unwrap_or(&format!("{} (Editado)", original.title))
+            .unwrap_or(&default_edited_title)
             .to_string();
         let clean_name = sanitize_filename(&base_title);
         let dummy = parent_dir.join(format!("{}.wav", clean_name));
@@ -301,17 +317,17 @@ fn write_stereo_wav_or_transcode(
             sample_format: SampleFormat::Int,
         };
         let mut writer = WavWriter::create(&temp_wav, spec)
-            .map_err(|e| AppError::Editor(format!("Falha ao criar arquivo WAV: {e}")))?;
+            .map_err(|e| AppError::Editor(format!("{}: {e}", tr("Falha ao criar arquivo WAV", "Failed to create WAV file"))))?;
 
         for &sample in stereo_samples {
             let pcm = (sample.clamp(-1.0, 1.0) * 32767.0) as i16;
             writer
                 .write_sample(pcm)
-                .map_err(|e| AppError::Editor(format!("Erro de escrita PCM: {e}")))?;
+                .map_err(|e| AppError::Editor(format!("{}: {e}", tr("Erro de escrita PCM", "PCM write error"))))?;
         }
         writer
             .finalize()
-            .map_err(|e| AppError::Editor(format!("Erro ao finalizar WAV: {e}")))?;
+            .map_err(|e| AppError::Editor(format!("{}: {e}", tr("Erro ao finalizar WAV", "Failed to finalize WAV"))))?;
     }
 
     if ext == "wav" {

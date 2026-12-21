@@ -26,6 +26,7 @@ use crate::editor::{
 };
 use crate::errors::{AppError, AppResult};
 use crate::hotkeys;
+use crate::i18n::{is_en, tr};
 use crate::library::{
     change_library_folder, copy_files_into_library, delete_sound_file_to_trash,
     normalize_path_string, sanitize_filename, scan_and_reconcile_directory, LibraryWatcher,
@@ -81,7 +82,16 @@ pub async fn update_settings(
             hotkeys::validate_and_sync_shortcut(&app, settings.stop_all_hotkey.trim())?;
         }
 
+        let lang_changed = !prev
+            .language
+            .trim()
+            .eq_ignore_ascii_case(settings.language.trim());
+
         db.save_settings(&settings)?;
+        crate::i18n::set_language(&settings.language);
+        if lang_changed {
+            crate::rebuild_tray_menu(&app);
+        }
         minimize_flag.store(settings.minimize_to_tray, Ordering::Relaxed);
         engine.apply_settings(&settings);
 
@@ -92,7 +102,7 @@ pub async fn update_settings(
         Ok(settings)
     })
     .await
-    .map_err(|e| AppError::Io(format!("Falha ao salvar configurações: {e}")))?
+    .map_err(|e| AppError::Io(format!("{}: {e}", tr("Falha ao salvar configurações", "Failed to save settings"))))?
 }
 
 #[tauri::command]
@@ -136,7 +146,7 @@ pub async fn list_library_sounds(state: State<'_, AppState>) -> AppResult<Vec<So
         Ok(sounds)
     })
     .await
-    .map_err(|e| AppError::Io(format!("Falha na tarefa de listagem: {e}")))?
+    .map_err(|e| AppError::Io(format!("{}: {e}", tr("Falha na tarefa de listagem", "Failed to list library sounds"))))?
 }
 
 #[tauri::command]
@@ -151,7 +161,7 @@ pub async fn rescan_library(state: State<'_, AppState>) -> AppResult<Vec<SoundRe
         }
     })
     .await
-    .map_err(|e| AppError::Io(format!("Falha ao reescanear pasta: {e}")))?
+    .map_err(|e| AppError::Io(format!("{}: {e}", tr("Falha ao reescanear pasta", "Failed to rescan library folder"))))?
 }
 
 #[tauri::command]
@@ -163,13 +173,19 @@ pub async fn import_audio_files(
     tauri::async_runtime::spawn_blocking(move || {
         let settings = db.load_settings()?;
         let folder = settings.library_path.ok_or_else(|| {
-            AppError::Validation("Selecione primeiro uma pasta padrão para a biblioteca.".into())
+            AppError::Validation(
+                tr(
+                    "Selecione primeiro uma pasta padrão para a biblioteca.",
+                    "Please select a default library folder first.",
+                )
+                .into(),
+            )
         })?;
         let paths: Vec<PathBuf> = file_paths.into_iter().map(PathBuf::from).collect();
         copy_files_into_library(&db, Path::new(&folder), &paths)
     })
     .await
-    .map_err(|e| AppError::Io(format!("Falha ao importar arquivos: {e}")))?
+    .map_err(|e| AppError::Io(format!("{}: {e}", tr("Falha ao importar arquivos", "Failed to import files"))))?
 }
 
 // ---------------------------------------------------------------------------
@@ -206,9 +222,15 @@ pub async fn set_sound_hotkey(
             if !settings.stop_all_hotkey.trim().is_empty()
                 && combo.eq_ignore_ascii_case(settings.stop_all_hotkey.trim())
             {
-                return Err(AppError::Validation(format!(
-                    "O atalho \"{combo}\" já está em uso pela ação \"Parar tudo\". Escolha outra combinação."
-                )));
+                return Err(AppError::Validation(if is_en() {
+                    format!(
+                        "The shortcut \"{combo}\" is already assigned to \"Stop all\". Choose another combination."
+                    )
+                } else {
+                    format!(
+                        "O atalho \"{combo}\" já está em uso pela ação \"Parar tudo\". Escolha outra combinação."
+                    )
+                }));
             }
 
             // Probe OS registration before persisting
@@ -220,14 +242,14 @@ pub async fn set_sound_hotkey(
         Ok(updated)
     })
     .await
-    .map_err(|e| AppError::Io(format!("Falha ao atualizar atalho do áudio: {e}")))?
+    .map_err(|e| AppError::Io(format!("{}: {e}", tr("Falha ao atualizar atalho do áudio", "Failed to update sound shortcut"))))?
 }
 
 #[tauri::command]
 pub async fn set_hotkeys_suspended(app: AppHandle, suspended: bool) -> AppResult<()> {
     tauri::async_runtime::spawn_blocking(move || hotkeys::set_hotkeys_suspended(&app, suspended))
         .await
-        .map_err(|e| AppError::Io(format!("Falha ao pausar/retomar atalhos globais: {e}")))?
+        .map_err(|e| AppError::Io(format!("{}: {e}", tr("Falha ao pausar/retomar atalhos globais", "Failed to pause/resume global shortcuts"))))?
 }
 
 #[tauri::command]
@@ -253,7 +275,7 @@ pub async fn update_sound_gain_and_speed(
         Ok(updated)
     })
     .await
-    .map_err(|e| AppError::Io(format!("Falha ao atualizar parâmetros de áudio: {e}")))?
+    .map_err(|e| AppError::Io(format!("{}: {e}", tr("Falha ao atualizar parâmetros de áudio", "Failed to update audio parameters"))))?
 }
 
 #[tauri::command]
@@ -265,7 +287,9 @@ pub fn rename_sound_item(
 ) -> AppResult<SoundRecord> {
     let trimmed = new_title.trim();
     if trimmed.is_empty() {
-        return Err(AppError::Validation("O nome do áudio não pode ser vazio.".into()));
+        return Err(AppError::Validation(
+            tr("O nome do áudio não pode ser vazio.", "The audio name cannot be empty.").into(),
+        ));
     }
 
     let current = state.db.get_sound(&sound_id)?;
@@ -331,7 +355,9 @@ pub fn open_sound_file_location(state: State<'_, AppState>, sound_id: String) ->
     let sound = state.db.get_sound(&sound_id)?;
     let path = PathBuf::from(&sound.file_path);
     if !path.exists() {
-        return Err(AppError::NotFound("Arquivo não encontrado no disco.".into()));
+        return Err(AppError::NotFound(
+            tr("Arquivo não encontrado no disco.", "File not found on disk.").into(),
+        ));
     }
 
     #[cfg(target_os = "windows")]
@@ -374,7 +400,9 @@ pub fn create_collection(
     icon: String,
 ) -> AppResult<CollectionRecord> {
     if name.trim().is_empty() {
-        return Err(AppError::Validation("Informe um nome para a coleção.".into()));
+        return Err(AppError::Validation(
+            tr("Informe um nome para a coleção.", "Please enter a name for the collection.").into(),
+        ));
     }
     state.db.create_collection(name.trim(), &icon)
 }
@@ -411,10 +439,11 @@ pub async fn play_sound(
         if !path.exists() {
             let _ = db.mark_missing_by_path(&sound.file_path);
             let _ = app.emit("library:updated", ());
-            return Err(AppError::NotFound(format!(
-                "O arquivo '{}' não foi encontrado no disco.",
-                sound.file_name
-            )));
+            return Err(AppError::NotFound(if is_en() {
+                format!("The file '{}' was not found on disk.", sound.file_name)
+            } else {
+                format!("O arquivo '{}' não foi encontrado no disco.", sound.file_name)
+            }));
         }
 
         let gain = override_gain.unwrap_or(sound.volume_gain);
@@ -425,7 +454,7 @@ pub async fn play_sound(
         Ok(status)
     })
     .await
-    .map_err(|e| AppError::Io(format!("Falha ao reproduzir áudio: {e}")))?
+    .map_err(|e| AppError::Io(format!("{}: {e}", tr("Falha ao reproduzir áudio", "Failed to play audio"))))?
 }
 
 #[tauri::command]
@@ -497,14 +526,14 @@ fn apply_post_playback_reset_policies(
 pub async fn get_audio_devices() -> AppResult<Vec<AudioDeviceInfo>> {
     tauri::async_runtime::spawn_blocking(enumerate_output_devices)
         .await
-        .map_err(|e| AppError::AudioDevice(format!("Falha ao enumerar saídas de áudio: {e}")))?
+        .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Falha ao enumerar saídas de áudio", "Failed to list audio outputs"))))?
 }
 
 #[tauri::command]
 pub async fn get_input_audio_devices() -> AppResult<Vec<AudioDeviceInfo>> {
     tauri::async_runtime::spawn_blocking(enumerate_input_devices)
         .await
-        .map_err(|e| AppError::AudioDevice(format!("Falha ao enumerar microfones: {e}")))?
+        .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Falha ao enumerar microfones", "Failed to list microphones"))))?
 }
 
 #[tauri::command]
@@ -515,7 +544,7 @@ pub async fn get_vb_cable_status(state: State<'_, AppState>) -> AppResult<VbCabl
         inspect_vb_cable_status()
     })
     .await
-    .map_err(|e| AppError::AudioDevice(format!("Falha ao inspecionar VB-CABLE: {e}")))?
+    .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Falha ao inspecionar VB-CABLE", "Failed to inspect VB-CABLE"))))?
 }
 
 // ---------------------------------------------------------------------------
@@ -532,7 +561,7 @@ pub struct ApoProbeResult {
 pub async fn get_apo_status() -> AppResult<ApoSystemStatus> {
     tauri::async_runtime::spawn_blocking(inspect_apo_status)
         .await
-        .map_err(|e| AppError::AudioDevice(format!("Falha ao inspecionar Capture APO: {e}")))?
+        .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Falha ao inspecionar Capture APO", "Failed to inspect Capture APO"))))?
 }
 
 #[tauri::command]
@@ -555,7 +584,7 @@ pub async fn install_capture_apo(
         Ok::<ApoSystemStatus, AppError>(status)
     })
     .await
-    .map_err(|e| AppError::AudioDevice(format!("Falha ao instalar Capture APO: {e}")))??;
+    .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Falha ao instalar Capture APO", "Failed to install Capture APO"))))??;
 
     Ok(status)
 }
@@ -582,7 +611,7 @@ pub async fn uninstall_capture_apo(
         Ok::<ApoSystemStatus, AppError>(status)
     })
     .await
-    .map_err(|e| AppError::AudioDevice(format!("Falha ao desinstalar Capture APO: {e}")))??;
+    .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Falha ao desinstalar Capture APO", "Failed to uninstall Capture APO"))))??;
 
     Ok(status)
 }
@@ -595,7 +624,7 @@ pub async fn probe_capture_apo(endpoint_id: String) -> AppResult<ApoProbeResult>
             .map_err(AppError::AudioDevice)
     })
     .await
-    .map_err(|e| AppError::AudioDevice(format!("Falha ao testar Capture APO: {e}")))?
+    .map_err(|e| AppError::AudioDevice(format!("{}: {e}", tr("Falha ao testar Capture APO", "Failed to test Capture APO"))))?
 }
 
 // ---------------------------------------------------------------------------
@@ -653,17 +682,24 @@ pub fn update_app_capture_window_indicator(app: &AppHandle, active_app_name: Opt
     let tray = app.tray_by_id("main-tray");
     if let Some(name) = active_app_name {
         if let Some(win) = app.get_webview_window("main") {
-            let _ = win.set_title(&format!("● [MIC AO VIVO: {}] — SOUNDPAD", name));
+            let live_title = if is_en() {
+                format!("● [LIVE MIC: {}] — SOUNDPAD", name)
+            } else {
+                format!("● [MIC AO VIVO: {}] — SOUNDPAD", name)
+            };
+            let _ = win.set_title(&live_title);
             if let Some(default_icon) = app.default_window_icon() {
                 let badged = build_live_badged_icon(default_icon);
                 let _ = win.set_icon(badged);
             }
         }
         if let Some(tray) = tray {
-            let _ = tray.set_tooltip(Some(&format!(
-                "Vortex Soundpad — AO VIVO: {}",
-                name
-            )));
+            let live_tip = if is_en() {
+                format!("Vortex Soundpad — LIVE: {}", name)
+            } else {
+                format!("Vortex Soundpad — AO VIVO: {}", name)
+            };
+            let _ = tray.set_tooltip(Some(&live_tip));
             if let Some(default_icon) = app.default_window_icon() {
                 let _ = tray.set_icon(Some(build_live_badged_icon(default_icon)));
             }
@@ -688,7 +724,7 @@ pub fn update_app_capture_window_indicator(app: &AppHandle, active_app_name: Opt
 pub async fn list_running_audio_apps() -> AppResult<Vec<RunningAppInfo>> {
     tauri::async_runtime::spawn_blocking(enumerate_running_apps)
         .await
-        .map_err(|e| AppError::Io(format!("Falha ao enumerar aplicativos: {e}")))?
+        .map_err(|e| AppError::Io(format!("{}: {e}", tr("Falha ao enumerar aplicativos", "Failed to list running apps"))))?
 }
 
 #[tauri::command]
@@ -704,7 +740,7 @@ pub async fn start_app_audio_capture(
         engine.start_app_capture(pid, app_name_for_engine)
     })
     .await
-    .map_err(|e| AppError::Io(format!("Falha ao iniciar captura do aplicativo: {e}")))??;
+    .map_err(|e| AppError::Io(format!("{}: {e}", tr("Falha ao iniciar captura do aplicativo", "Failed to start application capture"))))??;
 
     if status.active {
         update_app_capture_window_indicator(&app, Some(&app_name));
@@ -759,7 +795,7 @@ pub async fn install_yt_dlp(state: State<'_, AppState>) -> AppResult<ExternalToo
         Ok(downloads.check_tools())
     })
     .await
-    .map_err(|e| AppError::Io(format!("Falha ao instalar yt-dlp: {e}")))?
+    .map_err(|e| AppError::Io(format!("{}: {e}", tr("Falha ao instalar yt-dlp", "Failed to install yt-dlp"))))?
 }
 
 #[tauri::command]
@@ -770,7 +806,7 @@ pub async fn probe_media_url(
     let downloads = state.downloads.clone();
     tauri::async_runtime::spawn_blocking(move || downloads.probe_url_metadata(&url))
         .await
-        .map_err(|e| AppError::Io(format!("Falha ao analisar URL: {e}")))?
+        .map_err(|e| AppError::Io(format!("{}: {e}", tr("Falha ao analisar URL", "Failed to inspect URL"))))?
 }
 
 #[tauri::command]
@@ -788,7 +824,11 @@ pub fn start_media_download(
         .or(settings.library_path)
         .ok_or_else(|| {
             AppError::Validation(
-                "Selecione primeiro uma pasta de destino para salvar o áudio baixado.".into(),
+                tr(
+                    "Selecione primeiro uma pasta de destino para salvar o áudio baixado.",
+                    "Please select a destination folder to save the downloaded audio first.",
+                )
+                .into(),
             )
         })?;
     state.downloads.start_download(
@@ -827,7 +867,7 @@ pub async fn load_waveform_for_editor(
     let db = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || load_editor_waveform(&db, &sound_id))
         .await
-        .map_err(|e| AppError::Io(format!("Falha ao carregar waveform: {e}")))?
+        .map_err(|e| AppError::Io(format!("{}: {e}", tr("Falha ao carregar waveform", "Failed to load waveform"))))?
 }
 
 #[tauri::command]
@@ -870,7 +910,7 @@ pub async fn preview_editor_timeline(
         Ok(status)
     })
     .await
-    .map_err(|e| AppError::Io(format!("Falha ao reproduzir prévia: {e}")))?
+    .map_err(|e| AppError::Io(format!("{}: {e}", tr("Falha ao reproduzir prévia", "Failed to play preview"))))?
 }
 
 #[tauri::command]
@@ -890,5 +930,5 @@ pub async fn export_editor_audio(
         export_edited_timeline(&db, &sound_id, &clips, replace_original, new_title)
     })
     .await
-    .map_err(|e| AppError::Io(format!("Falha ao exportar áudio: {e}")))?
+    .map_err(|e| AppError::Io(format!("{}: {e}", tr("Falha ao exportar áudio", "Failed to export audio"))))?
 }

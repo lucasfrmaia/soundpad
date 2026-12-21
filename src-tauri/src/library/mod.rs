@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use crate::audio::decoder::{is_supported_audio_file, probe_audio_metadata};
 use crate::database::{Database, SoundRecord};
 use crate::errors::{AppError, AppResult};
+use crate::i18n::{is_en, tr};
 
 /// Fast partial SHA-256 fingerprint (file size + first 64KB + last 64KB)
 /// Enables instant rename detection without reading hundreds of megabytes
@@ -39,10 +40,11 @@ pub fn scan_and_reconcile_directory(db: &Database, folder_path: &Path) -> AppRes
         fs::create_dir_all(folder_path)?;
     }
     if !folder_path.is_dir() {
-        return Err(AppError::Validation(format!(
-            "O caminho selecionado não é uma pasta válida: {}",
-            folder_path.display()
-        )));
+        return Err(AppError::Validation(if is_en() {
+            format!("The selected path is not a valid folder: {}", folder_path.display())
+        } else {
+            format!("O caminho selecionado não é uma pasta válida: {}", folder_path.display())
+        }));
     }
 
     let existing = db.list_sounds()?;
@@ -104,21 +106,23 @@ pub fn scan_and_reconcile_directory(db: &Database, folder_path: &Path) -> AppRes
 
 pub fn import_or_update_single_file(db: &Database, path: &Path) -> AppResult<SoundRecord> {
     if !path.exists() || !path.is_file() {
-        return Err(AppError::NotFound(format!(
-            "Arquivo não encontrado: {}",
-            path.display()
-        )));
+        return Err(AppError::NotFound(if is_en() {
+            format!("File not found: {}", path.display())
+        } else {
+            format!("Arquivo não encontrado: {}", path.display())
+        }));
     }
 
     if !is_supported_audio_file(path) {
         let ext = path
             .extension()
             .and_then(|e| e.to_str())
-            .unwrap_or("desconhecido");
-        return Err(AppError::UnsupportedFormat(format!(
-            "O formato '.{}' não é suportado. Utilize MP3, WAV, FLAC, OGG ou M4A.",
-            ext
-        )));
+            .unwrap_or_else(|| tr("desconhecido", "unknown"));
+        return Err(AppError::UnsupportedFormat(if is_en() {
+            format!("The '.{}' format is not supported. Use MP3, WAV, FLAC, OGG, or M4A.", ext)
+        } else {
+            format!("O formato '.{}' não é suportado. Utilize MP3, WAV, FLAC, OGG ou M4A.", ext)
+        }));
     }
 
     let meta = fs::metadata(path)?;
@@ -135,7 +139,7 @@ pub fn import_or_update_single_file(db: &Database, path: &Path) -> AppResult<Sou
     let title = path
         .file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or("Áudio")
+        .unwrap_or_else(|| tr("Áudio", "Audio"))
         .to_string();
 
     let now = Utc::now().to_rfc3339();
@@ -179,10 +183,17 @@ pub fn copy_files_into_library(
     let mut imported = Vec::new();
     for src in source_paths {
         if !is_supported_audio_file(src) {
-            return Err(AppError::UnsupportedFormat(format!(
-                "Formato não suportado para '{}'. Formatos aceitos: MP3, WAV, FLAC, OGG, M4A.",
-                src.display()
-            )));
+            return Err(AppError::UnsupportedFormat(if is_en() {
+                format!(
+                    "Unsupported format for '{}'. Accepted formats: MP3, WAV, FLAC, OGG, M4A.",
+                    src.display()
+                )
+            } else {
+                format!(
+                    "Formato não suportado para '{}'. Formatos aceitos: MP3, WAV, FLAC, OGG, M4A.",
+                    src.display()
+                )
+            }));
         }
 
         let dest = if src.parent() == Some(library_folder) {
@@ -237,7 +248,13 @@ pub fn delete_sound_file_to_trash(db: &Database, sound_id: &str) -> AppResult<()
     let path = PathBuf::from(&rec.file_path);
     if path.exists() {
         trash::delete(&path).map_err(|e| {
-            AppError::Io(format!("Falha ao enviar arquivo para a Lixeira do Windows: {e}"))
+            AppError::Io(format!(
+                "{}: {e}",
+                tr(
+                    "Falha ao enviar arquivo para a Lixeira do Windows",
+                    "Failed to move file to the Windows Recycle Bin",
+                )
+            ))
         })?;
     }
     db.remove_sound_from_library(sound_id)?;
@@ -331,11 +348,19 @@ impl LibraryWatcher {
             },
             Config::default(),
         )
-        .map_err(|e| AppError::Io(format!("Erro ao iniciar monitor de pasta: {e}")))?;
+        .map_err(|e| {
+            AppError::Io(format!(
+                "{}: {e}",
+                tr("Erro ao iniciar monitor de pasta", "Failed to start folder watcher")
+            ))
+        })?;
 
-        watcher
-            .watch(&folder, RecursiveMode::NonRecursive)
-            .map_err(|e| AppError::Io(format!("Não foi possível monitorar a pasta: {e}")))?;
+        watcher.watch(&folder, RecursiveMode::NonRecursive).map_err(|e| {
+            AppError::Io(format!(
+                "{}: {e}",
+                tr("Não foi possível monitorar a pasta", "Could not watch folder")
+            ))
+        })?;
 
         *self.watcher.lock() = Some(watcher);
         *self.watched_path.lock() = Some(folder);

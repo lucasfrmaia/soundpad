@@ -74,7 +74,11 @@ pub fn inspect_apo_status() -> AppResult<ApoSystemStatus> {
 pub fn request_elevated_apo_install(endpoint_guid: &str) -> AppResult<ApoSystemStatus> {
     let dll_src = resolve_bundled_apo_dll_path().ok_or_else(|| {
         AppError::AudioDevice(
-            "DLL do Capture APO (vortex_capture_apo.dll) não encontrada nos recursos do app.".into(),
+            crate::i18n::tr(
+                "DLL do Capture APO (vortex_capture_apo.dll) não encontrada nos recursos do app.",
+                "Capture APO DLL (vortex_capture_apo.dll) was not found in the app resources.",
+            )
+            .into(),
         )
     })?;
     run_elevated_helper("install", endpoint_guid, Some(&dll_src))?;
@@ -98,6 +102,9 @@ pub fn maybe_handle_cli_admin_command() -> Option<i32> {
 
     match args[1].as_str() {
         "--apo-install" if args.len() >= 5 => {
+            if let Some(lang) = args.get(5) {
+                crate::i18n::set_language(lang);
+            }
             let endpoint_guid = &args[2];
             let dll_src = Path::new(&args[3]);
             let result_file = Path::new(&args[4]);
@@ -120,6 +127,9 @@ pub fn maybe_handle_cli_admin_command() -> Option<i32> {
             }
         }
         "--apo-uninstall" if args.len() >= 4 => {
+            if let Some(lang) = args.get(4) {
+                crate::i18n::set_language(lang);
+            }
             let endpoint_guid = &args[2];
             let result_file = Path::new(&args[3]);
             #[cfg(target_os = "windows")]
@@ -148,7 +158,13 @@ fn run_elevated_helper(action: &str, endpoint_guid: &str, dll_src: Option<&Path>
     #[cfg(not(target_os = "windows"))]
     {
         let _ = (action, endpoint_guid, dll_src);
-        return Err(AppError::AudioDevice("Capture APO requer Windows 10/11.".into()));
+        return Err(AppError::AudioDevice(
+            crate::i18n::tr(
+                "Capture APO requer Windows 10/11.",
+                "Capture APO requires Windows 10/11.",
+            )
+            .into(),
+        ));
     }
 
     #[cfg(target_os = "windows")]
@@ -159,8 +175,15 @@ fn run_elevated_helper(action: &str, endpoint_guid: &str, dll_src: Option<&Path>
         use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
         use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
-        let exe_path = std::env::current_exe()
-            .map_err(|e| AppError::Io(format!("Falha ao localizar executável atual: {e}")))?;
+        let exe_path = std::env::current_exe().map_err(|e| {
+            AppError::Io(format!(
+                "{}: {e}",
+                crate::i18n::tr(
+                    "Falha ao localizar executável atual",
+                    "Failed to locate current executable",
+                )
+            ))
+        })?;
 
         let result_file = std::env::temp_dir().join(format!(
             "vortex_apo_{}_{}.txt",
@@ -168,19 +191,24 @@ fn run_elevated_helper(action: &str, endpoint_guid: &str, dll_src: Option<&Path>
             uuid::Uuid::new_v4()
         ));
 
+        let lang_arg = if crate::i18n::is_en() { "en-US" } else { "pt-BR" };
         let params = if action == "install" {
-            let dll = dll_src.ok_or_else(|| AppError::Validation("DLL ausente".into()))?;
+            let dll = dll_src.ok_or_else(|| {
+                AppError::Validation(crate::i18n::tr("DLL ausente", "Missing DLL").into())
+            })?;
             format!(
-                "--apo-install \"{}\" \"{}\" \"{}\"",
+                "--apo-install \"{}\" \"{}\" \"{}\" \"{}\"",
                 endpoint_guid,
                 dll.display(),
-                result_file.display()
+                result_file.display(),
+                lang_arg
             )
         } else {
             format!(
-                "--apo-uninstall \"{}\" \"{}\"",
+                "--apo-uninstall \"{}\" \"{}\" \"{}\"",
                 endpoint_guid,
-                result_file.display()
+                result_file.display(),
+                lang_arg
             )
         };
 
@@ -204,9 +232,11 @@ fn run_elevated_helper(action: &str, endpoint_guid: &str, dll_src: Option<&Path>
 
         unsafe {
             ShellExecuteExW(&mut sei).map_err(|e| {
-                AppError::AudioDevice(format!(
-                    "Permissão de Administrador necessária para configurar o Capture APO ({e})."
-                ))
+                AppError::AudioDevice(if crate::i18n::is_en() {
+                    format!("Administrator permission is required to configure Capture APO ({e}).")
+                } else {
+                    format!("Permissão de Administrador necessária para configurar o Capture APO ({e}).")
+                })
             })?;
 
             if sei.hProcess.0 != 0 {
@@ -220,13 +250,21 @@ fn run_elevated_helper(action: &str, endpoint_guid: &str, dll_src: Option<&Path>
 
                 if wait != WAIT_OBJECT_0 {
                     return Err(AppError::AudioDevice(
-                        "Tempo esgotado aguardando instalação do Capture APO.".into(),
+                        crate::i18n::tr(
+                            "Tempo esgotado aguardando instalação do Capture APO.",
+                            "Timed out waiting for Capture APO installation.",
+                        )
+                        .into(),
                     ));
                 }
                 if exit_code != 0 || feedback.starts_with("ERR:") {
                     let detail = feedback.strip_prefix("ERR:").unwrap_or(&feedback).trim();
                     return Err(AppError::AudioDevice(if detail.is_empty() {
-                        format!("Falha na operação de Capture APO (código {exit_code}).")
+                        if crate::i18n::is_en() {
+                            format!("Capture APO operation failed (code {exit_code}).")
+                        } else {
+                            format!("Falha na operação de Capture APO (código {exit_code}).")
+                        }
                     } else {
                         detail.to_string()
                     }));
@@ -419,7 +457,10 @@ mod win_apo {
             Some(bytes),
         );
         if st != ERROR_SUCCESS {
-            return Err(format!("RegSetValueExW(SZ) falhou: {st:?}"));
+            return Err(format!(
+                "{}: {st:?}",
+                crate::i18n::tr("RegSetValueExW(SZ) falhou", "RegSetValueExW(SZ) failed")
+            ));
         }
         Ok(())
     }
@@ -435,7 +476,10 @@ mod win_apo {
             Some(&bytes),
         );
         if st != ERROR_SUCCESS {
-            return Err(format!("RegSetValueExW(DWORD) falhou: {st:?}"));
+            return Err(format!(
+                "{}: {st:?}",
+                crate::i18n::tr("RegSetValueExW(DWORD) falhou", "RegSetValueExW(DWORD) failed")
+            ));
         }
         Ok(())
     }
@@ -457,7 +501,10 @@ mod win_apo {
             Some(bytes),
         );
         if st != ERROR_SUCCESS {
-            return Err(format!("RegSetValueExW(MULTI_SZ) falhou: {st:?}"));
+            return Err(format!(
+                "{}: {st:?}",
+                crate::i18n::tr("RegSetValueExW(MULTI_SZ) falhou", "RegSetValueExW(MULTI_SZ) failed")
+            ));
         }
         Ok(())
     }
@@ -477,7 +524,11 @@ mod win_apo {
             None,
         );
         if st != ERROR_SUCCESS {
-            return Err(format!("RegCreateKeyExW('{subkey}') falhou: {st:?}"));
+            return Err(if crate::i18n::is_en() {
+                format!("RegCreateKeyExW('{subkey}') failed: {st:?}")
+            } else {
+                format!("RegCreateKeyExW('{subkey}') falhou: {st:?}")
+            });
         }
         Ok(hkey)
     }
@@ -563,14 +614,18 @@ mod win_apo {
             TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
             &mut token,
         )
-        .map_err(|e| format!("OpenProcessToken falhou: {e}"))?;
+        .map_err(|e| format!("{}: {e}", crate::i18n::tr("OpenProcessToken falhou", "OpenProcessToken failed")))?;
 
         let name_w = to_wide(priv_name);
         let mut luid = LUID::default();
         let lookup_res = LookupPrivilegeValueW(PCWSTR::null(), PCWSTR(name_w.as_ptr()), &mut luid);
         if let Err(e) = lookup_res {
             let _ = CloseHandle(token);
-            return Err(format!("LookupPrivilegeValueW('{priv_name}') falhou: {e}"));
+            return Err(if crate::i18n::is_en() {
+                format!("LookupPrivilegeValueW('{priv_name}') failed: {e}")
+            } else {
+                format!("LookupPrivilegeValueW('{priv_name}') falhou: {e}")
+            });
         }
 
         let tp = TOKEN_PRIVILEGES {
@@ -582,7 +637,13 @@ mod win_apo {
         };
         let adj_res = AdjustTokenPrivileges(token, false, Some(&tp), 0, None, None);
         let _ = CloseHandle(token);
-        adj_res.map_err(|e| format!("AdjustTokenPrivileges('{priv_name}') falhou: {e}"))
+        adj_res.map_err(|e| {
+            if crate::i18n::is_en() {
+                format!("AdjustTokenPrivileges('{priv_name}') failed: {e}")
+            } else {
+                format!("AdjustTokenPrivileges('{priv_name}') falhou: {e}")
+            }
+        })
     }
 
     /// Takes ownership of a TrustedInstaller-owned MMDevices FxProperties registry key
@@ -606,7 +667,7 @@ mod win_apo {
             0,
             &mut admin_sid,
         )
-        .map_err(|e| format!("AllocateAndInitializeSid falhou: {e}"))?;
+        .map_err(|e| format!("{}: {e}", crate::i18n::tr("AllocateAndInitializeSid falhou", "AllocateAndInitializeSid failed")))?;
 
         let full_obj = format!("MACHINE\\{machine_subkey}");
         let mut obj_w = to_wide(&full_obj);
@@ -669,9 +730,11 @@ mod win_apo {
                     let _ = windows::Win32::Foundation::LocalFree(HLOCAL(sd.0));
                 }
                 FreeSid(admin_sid);
-                return Err(format!(
-                    "Falha ao obter permissão de escrita em {machine_subkey}: {dacl_res:?}"
-                ));
+                return Err(if crate::i18n::is_en() {
+                    format!("Failed to grant write permission on {machine_subkey}: {dacl_res:?}")
+                } else {
+                    format!("Falha ao obter permissão de escrita em {machine_subkey}: {dacl_res:?}")
+                });
             }
         }
 
@@ -685,7 +748,7 @@ mod win_apo {
 
     unsafe fn restart_windows_audio_service() -> Result<(), String> {
         let scm = OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT)
-            .map_err(|e| format!("OpenSCManagerW falhou: {e}"))?;
+            .map_err(|e| format!("{}: {e}", crate::i18n::tr("OpenSCManagerW falhou", "OpenSCManagerW failed")))?;
         let svc_name = to_wide("Audiosrv");
         let svc = OpenServiceW(
             scm,
@@ -694,7 +757,7 @@ mod win_apo {
         )
         .map_err(|e| {
             let _ = CloseServiceHandle(scm);
-            format!("OpenServiceW(Audiosrv) falhou: {e}")
+            format!("{}: {e}", crate::i18n::tr("OpenServiceW(Audiosrv) falhou", "OpenServiceW(Audiosrv) failed"))
         })?;
 
         let mut status = SERVICE_STATUS::default();
@@ -728,17 +791,31 @@ mod win_apo {
 
         // Give Windows Audio Endpoint Builder a brief moment to settle
         std::thread::sleep(Duration::from_millis(450));
-        start_res.map_err(|e| format!("Falha ao reiniciar serviço Audiosrv: {e}"))
+        start_res.map_err(|e| {
+            format!(
+                "{}: {e}",
+                crate::i18n::tr("Falha ao reiniciar serviço Audiosrv", "Failed to restart Audiosrv service")
+            )
+        })
     }
 
     pub fn install_apo_as_admin(endpoint_guid: &str, dll_src: &Path) -> Result<(), String> {
         if !dll_src.is_file() {
-            return Err(format!("DLL de origem não encontrada: {}", dll_src.display()));
+            return Err(if crate::i18n::is_en() {
+                format!("Source DLL not found: {}", dll_src.display())
+            } else {
+                format!("DLL de origem não encontrada: {}", dll_src.display())
+            });
         }
 
         // 1. Copy DLL to ProgramData (readable by NT AUTHORITY\LOCAL SERVICE / audiodg.exe!)
-        std::fs::create_dir_all(VORTEX_APO_INSTALL_DIR)
-            .map_err(|e| format!("Falha ao criar {VORTEX_APO_INSTALL_DIR}: {e}"))?;
+        std::fs::create_dir_all(VORTEX_APO_INSTALL_DIR).map_err(|e| {
+            if crate::i18n::is_en() {
+                format!("Failed to create {VORTEX_APO_INSTALL_DIR}: {e}")
+            } else {
+                format!("Falha ao criar {VORTEX_APO_INSTALL_DIR}: {e}")
+            }
+        })?;
 
         // If audiodg.exe currently holds a lock on an older DLL, rename it aside first
         let dst = Path::new(VORTEX_APO_INSTALLED_DLL);
@@ -747,12 +824,20 @@ mod win_apo {
                 let backup_old = Path::new(VORTEX_APO_INSTALL_DIR)
                     .join(format!("vortex_capture_apo.old_{}.dll", std::process::id()));
                 let _ = std::fs::rename(dst, &backup_old);
-                std::fs::copy(dll_src, dst)
-                    .map_err(|e| format!("Falha ao copiar DLL para ProgramData: {e}"))?;
+                std::fs::copy(dll_src, dst).map_err(|e| {
+                    format!(
+                        "{}: {e}",
+                        crate::i18n::tr("Falha ao copiar DLL para ProgramData", "Failed to copy DLL to ProgramData")
+                    )
+                })?;
             }
         } else {
-            std::fs::copy(dll_src, dst)
-                .map_err(|e| format!("Falha ao copiar DLL para ProgramData: {e}"))?;
+            std::fs::copy(dll_src, dst).map_err(|e| {
+                format!(
+                    "{}: {e}",
+                    crate::i18n::tr("Falha ao copiar DLL para ProgramData", "Failed to copy DLL to ProgramData")
+                )
+            })?;
         }
 
         // Ensure audiodg.exe (LOCAL SERVICE) & Users have Read+Execute ACL on the folder & DLL

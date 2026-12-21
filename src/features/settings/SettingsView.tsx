@@ -342,7 +342,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     Math.max(0, Math.min(1, settings.mic_volume ?? 1.0)) * 100
   );
   const monitorVolPct = Math.round(
-    Math.max(0, Math.min(1, settings.monitor_volume ?? 1.0)) * 100
+    Math.max(0, Math.min(2, settings.monitor_volume ?? 1.0)) * 100
   );
 
   const monitorDevices = devices.filter((d) => !d.is_vb_cable);
@@ -758,7 +758,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               {t("settings.winListenGuardDesc", {
                                 mic:
                                   vbStatus.windows_listen_mic_name ||
-                                  "Microfone",
+                                  (locale === "en-US"
+                                    ? "Microphone"
+                                    : "Microfone"),
                               })}
                             </p>
                           </div>
@@ -944,26 +946,54 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           {monitorVolPct}%
                         </span>
                       </div>
-                      <input
-                        className="soundpad-slider"
-                        style={
-                          {
-                            "--slider-pct": `${monitorVolPct}%`,
-                          } as React.CSSProperties
-                        }
-                        type="range"
-                        min={0}
-                        max={100}
-                        step={1}
-                        value={monitorVolPct}
-                        aria-label={t("settings.monitorVolume")}
-                        onChange={(e) =>
-                          onUpdateSettings({
-                            ...settings,
-                            monitor_volume: Number(e.target.value) / 100,
-                          })
-                        }
-                      />
+                      <div className="relative flex items-center">
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-[1.5px] h-3 bg-app-border-strong rounded-full"
+                        />
+                        <input
+                          className="soundpad-slider relative z-10"
+                          style={
+                            {
+                              "--slider-pct": `${(monitorVolPct / 200) * 100}%`,
+                            } as React.CSSProperties
+                          }
+                          type="range"
+                          min={0}
+                          max={200}
+                          step={1}
+                          value={monitorVolPct}
+                          aria-label={t("settings.monitorVolume")}
+                          onChange={(e) =>
+                            onUpdateSettings({
+                              ...settings,
+                              monitor_volume: Number(e.target.value) / 100,
+                            })
+                          }
+                          onDoubleClick={() =>
+                            onUpdateSettings({
+                              ...settings,
+                              monitor_volume: 1.0,
+                            })
+                          }
+                        />
+                      </div>
+                      <div className="mt-1 flex items-center justify-between text-[10px] font-mono text-app-subtle">
+                        <span>0%</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateSettings({
+                              ...settings,
+                              monitor_volume: 1.0,
+                            })
+                          }
+                          className="hover:text-app-accent transition-colors"
+                        >
+                          {t("settings.monitorScaleNormal")}
+                        </button>
+                        <span>200%</span>
+                      </div>
                     </div>
                   </div>
                 )}

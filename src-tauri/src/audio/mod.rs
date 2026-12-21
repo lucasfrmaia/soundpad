@@ -11,7 +11,8 @@ pub mod playback;
 #[cfg(test)]
 mod tests {
     use super::effects::{
-        apply_clipping_protection, perceptual_volume_gain, wsola_time_stretch_stereo,
+        apply_clipping_protection, monitor_relative_gain, perceptual_volume_gain,
+        wsola_time_stretch_stereo,
     };
     use super::mixer::AudioMixer;
     use super::playback::ActiveVoice;
@@ -65,6 +66,16 @@ mod tests {
         assert!((perceptual_volume_gain(0.50) - 0.25).abs() < 1e-5);
         assert_eq!(perceptual_volume_gain(1.0), 1.0);
         assert_eq!(perceptual_volume_gain(2.5), 1.0);
+    }
+
+    #[test]
+    fn test_monitor_relative_gain_centers_100_percent_and_boosts_to_200() {
+        assert_eq!(monitor_relative_gain(0.0), 0.0);
+        assert!((monitor_relative_gain(0.50) - 0.25).abs() < 1e-5);
+        assert_eq!(monitor_relative_gain(1.0), 1.0);
+        assert!((monitor_relative_gain(1.50) - 2.25).abs() < 1e-5);
+        assert_eq!(monitor_relative_gain(2.0), 4.0);
+        assert_eq!(monitor_relative_gain(3.0), 4.0);
     }
 
     #[test]

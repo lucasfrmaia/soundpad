@@ -1,7 +1,7 @@
 {
   "name": "vortex-soundpad",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Lucas Maia (Discord: yLexter)",
   "license": "GPL-3.0-or-later",
   "description": "Open-Source Desktop Soundpad for Windows 10/11 with dual VB-CABLE (CABLE Input) & native Capture APO microphone injection, WSOLA pitch-preserving playback, App Mic loopback, URL media import, and non-destructive waveform editor",

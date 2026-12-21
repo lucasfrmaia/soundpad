@@ -13,6 +13,7 @@ use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 
 use crate::errors::{AppError, AppResult};
+use crate::i18n::{is_en, tr};
 
 #[derive(Debug, Clone)]
 pub struct AudioMetadataProbe {
@@ -49,10 +50,17 @@ pub fn probe_audio_metadata(path: &Path) -> AppResult<AudioMetadataProbe> {
         .unwrap_or_default();
 
     if !SUPPORTED_EXTENSIONS.contains(&ext.as_str()) {
-        return Err(AppError::UnsupportedFormat(format!(
-            "Extensão .{} não é suportada. Formatos aceitos: MP3, WAV, FLAC, OGG, M4A/AAC.",
-            ext
-        )));
+        return Err(AppError::UnsupportedFormat(if is_en() {
+            format!(
+                "Extension .{} is not supported. Accepted formats: MP3, WAV, FLAC, OGG, M4A/AAC.",
+                ext
+            )
+        } else {
+            format!(
+                "Extensão .{} não é suportada. Formatos aceitos: MP3, WAV, FLAC, OGG, M4A/AAC.",
+                ext
+            )
+        }));
     }
 
     let file = File::open(path)?;
@@ -72,14 +80,24 @@ pub fn probe_audio_metadata(path: &Path) -> AppResult<AudioMetadataProbe> {
             },
             &MetadataOptions::default(),
         )
-        .map_err(|e| AppError::Decode(format!("Não foi possível ler cabeçalho de {}: {e}", path.display())))?;
+        .map_err(|e| {
+            AppError::Decode(if is_en() {
+                format!("Could not read audio header of {}: {e}", path.display())
+            } else {
+                format!("Não foi possível ler cabeçalho de {}: {e}", path.display())
+            })
+        })?;
 
     let format = probed.format;
     let track = format
         .tracks()
         .iter()
         .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
-        .ok_or_else(|| AppError::Decode("Nenhuma trilha de áudio válida encontrada".into()))?;
+        .ok_or_else(|| {
+            AppError::Decode(
+                tr("Nenhuma trilha de áudio válida encontrada", "No valid audio track found").into(),
+            )
+        })?;
 
     let sample_rate = track.codec_params.sample_rate.unwrap_or(48000);
     let channels = track
@@ -131,21 +149,30 @@ pub fn decode_audio_file(path: &Path, target_sample_rate: u32) -> AppResult<Deco
             },
             &MetadataOptions::default(),
         )
-        .map_err(|e| AppError::Decode(format!("Falha ao abrir formato de áudio: {e}")))?;
+        .map_err(|e| {
+            AppError::Decode(format!(
+                "{}: {e}",
+                tr("Falha ao abrir formato de áudio", "Failed to open audio format")
+            ))
+        })?;
 
     let mut format = probed.format;
     let track = format
         .tracks()
         .iter()
         .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
-        .ok_or_else(|| AppError::Decode("Trilha de áudio não encontrada".into()))?;
+        .ok_or_else(|| {
+            AppError::Decode(tr("Trilha de áudio não encontrada", "Audio track not found").into())
+        })?;
 
     let track_id = track.id;
     let src_sample_rate = track.codec_params.sample_rate.unwrap_or(48000);
 
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
-        .map_err(|e| AppError::Decode(format!("Codec não suportado: {e}")))?;
+        .map_err(|e| {
+            AppError::Decode(format!("{}: {e}", tr("Codec não suportado", "Unsupported codec")))
+        })?;
 
     let estimated_samples = track
         .codec_params

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use crate::audio::effects::{
-    apply_clipping_protection, perceptual_volume_gain, SOUNDPAD_MIC_HEADROOM,
+    apply_clipping_protection, monitor_relative_gain, perceptual_volume_gain, SOUNDPAD_MIC_HEADROOM,
 };
 use crate::audio::playback::{ActiveVoice, PlaybackVoiceStatus};
 use crate::settings::ClippingPolicy;
@@ -159,9 +159,10 @@ impl AudioMixer {
 
         let frames = (mic_out.len() / 2).min(monitor_out.len() / 2);
         let master_amp = perceptual_volume_gain(self.master_volume);
-        let mon_amp = perceptual_volume_gain(soundpad_monitor_gain);
+        let mon_amp = monitor_relative_gain(soundpad_monitor_gain);
         let total_mon_voices = (if mon_amp > 0.0001 { active_mic_count } else { 0 })
             + active_mon_only_count;
+        let needs_mon_protection = active_mon_only_count > 0 || mon_amp > 1.0001;
 
         for f in 0..frames {
             let mut mic_l = 0.0f32;
@@ -198,16 +199,21 @@ impl AudioMixer {
             }
 
             if total_mon_voices > 0 {
-                monitor_out[f * 2] = apply_clipping_protection(
-                    prev_l,
-                    total_mon_voices.max(1),
-                    &self.clipping_policy,
-                );
-                monitor_out[f * 2 + 1] = apply_clipping_protection(
-                    prev_r,
-                    total_mon_voices.max(1),
-                    &self.clipping_policy,
-                );
+                if needs_mon_protection {
+                    monitor_out[f * 2] = apply_clipping_protection(
+                        prev_l,
+                        total_mon_voices.max(1),
+                        &self.clipping_policy,
+                    );
+                    monitor_out[f * 2 + 1] = apply_clipping_protection(
+                        prev_r,
+                        total_mon_voices.max(1),
+                        &self.clipping_policy,
+                    );
+                } else {
+                    monitor_out[f * 2] = prev_l;
+                    monitor_out[f * 2 + 1] = prev_r;
+                }
             }
         }
 

@@ -6,6 +6,7 @@ pub mod downloads;
 pub mod editor;
 pub mod errors;
 pub mod hotkeys;
+pub mod i18n;
 pub mod library;
 pub mod settings;
 
@@ -30,6 +31,40 @@ fn restore_main_window(app: &tauri::AppHandle) {
     }
 }
 
+fn build_tray_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let show_item = MenuItem::with_id(
+        app,
+        "tray_show",
+        i18n::tr("Abrir Vortex Soundpad", "Open Vortex Soundpad"),
+        true,
+        None::<&str>,
+    )?;
+    let stop_item = MenuItem::with_id(
+        app,
+        "tray_stop_all",
+        i18n::tr("Parar todos os sons", "Stop all sounds"),
+        true,
+        None::<&str>,
+    )?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let quit_item = MenuItem::with_id(
+        app,
+        "tray_quit",
+        i18n::tr("Sair do Vortex Soundpad", "Quit Vortex Soundpad"),
+        true,
+        None::<&str>,
+    )?;
+    Menu::with_items(app, &[&show_item, &stop_item, &sep, &quit_item])
+}
+
+pub fn rebuild_tray_menu(app: &tauri::AppHandle) {
+    if let Some(tray) = app.tray_by_id("main-tray") {
+        if let Ok(menu) = build_tray_menu(app) {
+            let _ = tray.set_menu(Some(menu));
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app_data_root = dirs::data_local_dir()
@@ -43,6 +78,7 @@ pub fn run() {
         Database::open(&db_path).expect("Falha ao inicializar banco SQLite local do Soundpad"),
     );
     let initial_settings = db.load_settings().unwrap_or_default();
+    i18n::set_language(&initial_settings.language);
     let engine = Arc::new(AudioEngine::new(&initial_settings));
     let watcher = Arc::new(LibraryWatcher::new());
     let downloads = Arc::new(DownloadManager::new(bin_dir));
@@ -85,14 +121,7 @@ pub fn run() {
         })
         .setup(move |app| {
             // Setup System Tray icon with Show / Stop All / Quit menu
-            let show_item =
-                MenuItem::with_id(app, "tray_show", "Abrir Vortex Soundpad", true, None::<&str>)?;
-            let stop_item =
-                MenuItem::with_id(app, "tray_stop_all", "Parar todos os sons", true, None::<&str>)?;
-            let sep = PredefinedMenuItem::separator(app)?;
-            let quit_item =
-                MenuItem::with_id(app, "tray_quit", "Sair do Vortex Soundpad", true, None::<&str>)?;
-            let tray_menu = Menu::with_items(app, &[&show_item, &stop_item, &sep, &quit_item])?;
+            let tray_menu = build_tray_menu(app.handle())?;
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
                 .menu(&tray_menu)

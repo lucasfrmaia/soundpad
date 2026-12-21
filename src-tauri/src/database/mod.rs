@@ -169,7 +169,7 @@ impl Database {
             let mut parsed: AppSettings = serde_json::from_str(&json_str).unwrap_or_default();
             parsed.master_volume = parsed.master_volume.clamp(0.0, 1.0);
             parsed.mic_volume = parsed.mic_volume.clamp(0.0, 1.0);
-            parsed.monitor_volume = parsed.monitor_volume.clamp(0.0, 1.0);
+            parsed.monitor_volume = parsed.monitor_volume.clamp(0.0, 2.0);
             Ok(parsed)
         } else {
             let defaults = AppSettings::default();
@@ -181,8 +181,13 @@ impl Database {
 
     pub fn save_settings(&self, settings: &AppSettings) -> AppResult<()> {
         let conn = self.conn.lock();
-        let json_str = serde_json::to_string(settings)
-            .map_err(|e| AppError::Database(format!("Falha ao serializar configurações: {e}")))?;
+        let json_str = serde_json::to_string(settings).map_err(|e| {
+            AppError::Database(if crate::i18n::is_en() {
+                format!("Failed to serialize settings: {e}")
+            } else {
+                format!("Falha ao serializar configurações: {e}")
+            })
+        })?;
         let now = Utc::now().to_rfc3339();
         conn.execute(
             "INSERT INTO settings (key, value_json, updated_at)
@@ -272,7 +277,13 @@ impl Database {
             },
         )
         .optional()?
-        .ok_or_else(|| AppError::NotFound(format!("Áudio não encontrado: {id}")))
+        .ok_or_else(|| {
+            AppError::NotFound(if crate::i18n::is_en() {
+                format!("Audio not found: {id}")
+            } else {
+                format!("Áudio não encontrado: {id}")
+            })
+        })
     }
 
     pub fn upsert_sound(&self, record: &SoundRecord) -> AppResult<SoundRecord> {

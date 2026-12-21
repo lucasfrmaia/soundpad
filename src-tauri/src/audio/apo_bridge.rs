@@ -211,7 +211,11 @@ pub fn probe_apo_on_endpoint(endpoint_id: &str) -> Result<(bool, ApoRuntimeTelem
     #[cfg(not(target_os = "windows"))]
     {
         let _ = endpoint_id;
-        return Err("Capture APO requer Windows 10/11.".into());
+        return Err(crate::i18n::tr(
+            "Capture APO requer Windows 10/11.",
+            "Capture APO requires Windows 10/11.",
+        )
+        .into());
     }
 
     #[cfg(target_os = "windows")]
@@ -239,17 +243,45 @@ pub fn probe_apo_on_endpoint(endpoint_id: &str) -> Result<(bool, ApoRuntimeTelem
 
             let probe_res: Result<(), String> = (|| {
                 let enumerator: IMMDeviceEnumerator =
-                    CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
-                        .map_err(|e| format!("Falha ao criar IMMDeviceEnumerator: {e}"))?;
+                    CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| {
+                        format!(
+                            "{}: {e}",
+                            crate::i18n::tr(
+                                "Falha ao criar IMMDeviceEnumerator",
+                                "Failed to create IMMDeviceEnumerator",
+                            )
+                        )
+                    })?;
                 let device = enumerator
                     .GetDevice(PCWSTR(wide_id.as_ptr()))
-                    .map_err(|e| format!("Microfone não encontrado no Windows: {e}"))?;
+                    .map_err(|e| {
+                        format!(
+                            "{}: {e}",
+                            crate::i18n::tr(
+                                "Microfone não encontrado no Windows",
+                                "Microphone not found in Windows",
+                            )
+                        )
+                    })?;
                 let client: IAudioClient = device
                     .Activate(CLSCTX_ALL, None)
-                    .map_err(|e| format!("Falha ao ativar IAudioClient do microfone: {e}"))?;
+                    .map_err(|e| {
+                        format!(
+                            "{}: {e}",
+                            crate::i18n::tr(
+                                "Falha ao ativar IAudioClient do microfone",
+                                "Failed to activate microphone IAudioClient",
+                            )
+                        )
+                    })?;
                 let mix_fmt = client
                     .GetMixFormat()
-                    .map_err(|e| format!("GetMixFormat falhou: {e}"))?;
+                    .map_err(|e| {
+                        format!(
+                            "{}: {e}",
+                            crate::i18n::tr("GetMixFormat falhou", "GetMixFormat failed")
+                        )
+                    })?;
                 let init_res = client.Initialize(
                     AUDCLNT_SHAREMODE_SHARED,
                     0,
@@ -259,11 +291,25 @@ pub fn probe_apo_on_endpoint(endpoint_id: &str) -> Result<(bool, ApoRuntimeTelem
                     None,
                 );
                 CoTaskMemFree(Some(mix_fmt as *const std::ffi::c_void));
-                init_res.map_err(|e| format!("IAudioClient::Initialize falhou: {e}"))?;
+                init_res.map_err(|e| {
+                    format!(
+                        "{}: {e}",
+                        crate::i18n::tr(
+                            "IAudioClient::Initialize falhou",
+                            "IAudioClient::Initialize failed",
+                        )
+                    )
+                })?;
 
-                client
-                    .Start()
-                    .map_err(|e| format!("IAudioClient::Start falhou: {e}"))?;
+                client.Start().map_err(|e| {
+                    format!(
+                        "{}: {e}",
+                        crate::i18n::tr(
+                            "IAudioClient::Start falhou",
+                            "IAudioClient::Start failed",
+                        )
+                    )
+                })?;
 
                 std::thread::sleep(Duration::from_millis(380));
                 let _ = client.Stop();

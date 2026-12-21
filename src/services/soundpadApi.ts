@@ -48,6 +48,17 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+function isEnglishUi(): boolean {
+  return (
+    typeof document !== "undefined" &&
+    document.documentElement.lang.toLowerCase().startsWith("en")
+  );
+}
+
+function trApi(pt: string, en: string): string {
+  return isEnglishUi() ? en : pt;
+}
+
 // ============================================================================
 // WebAudio + IndexedDB Real Engine (Used when running in Vite Dev Server outside Tauri)
 // ============================================================================
@@ -149,7 +160,7 @@ class LocalAudioRuntime {
           ...settings,
           master_volume: Math.max(0, Math.min(1, settings.master_volume)),
           mic_volume: Math.max(0, Math.min(1, settings.mic_volume ?? 1.0)),
-          monitor_volume: Math.max(0, Math.min(1, settings.monitor_volume ?? 1.0)),
+          monitor_volume: Math.max(0, Math.min(2, settings.monitor_volume ?? 1.0)),
         };
       }
     } catch {
@@ -163,7 +174,7 @@ class LocalAudioRuntime {
       ...settings,
       master_volume: Math.max(0, Math.min(1, settings.master_volume)),
       mic_volume: Math.max(0, Math.min(1, settings.mic_volume ?? 1.0)),
-      monitor_volume: Math.max(0, Math.min(1, settings.monitor_volume ?? 1.0)),
+      monitor_volume: Math.max(0, Math.min(2, settings.monitor_volume ?? 1.0)),
     };
     localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(settings));
     if (this.masterGainNode && this.ctx) {
@@ -334,7 +345,9 @@ class LocalAudioRuntime {
     const sounds = this.getSounds();
     const sound = sounds.find((s) => s.id === soundId);
     if (!sound) {
-      throw new Error("Áudio não encontrado na biblioteca.");
+      throw new Error(
+        trApi("Áudio não encontrado na biblioteca.", "Audio not found in library.")
+      );
     }
 
     if (!settings.allow_concurrent_playback) {
@@ -467,7 +480,7 @@ class LocalAudioRuntime {
   public updateLiveGainAndSpeed(soundId: string, gain?: number, speed?: number): SoundRecord {
     const sounds = this.getSounds();
     const idx = sounds.findIndex((s) => s.id === soundId);
-    if (idx < 0) throw new Error("Áudio não encontrado.");
+    if (idx < 0) throw new Error(trApi("Áudio não encontrado.", "Audio not found."));
 
     if (gain !== undefined) {
       sounds[idx].volume_gain = Math.max(0, Math.min(1.0, gain));
@@ -543,7 +556,7 @@ class LocalAudioRuntime {
   public async loadWaveformForEditor(soundId: string): Promise<EditorWaveformPayload> {
     const sounds = this.getSounds();
     const sound = sounds.find((s) => s.id === soundId);
-    if (!sound) throw new Error("Áudio não encontrado para edição.");
+    if (!sound) throw new Error(trApi("Áudio não encontrado para edição.", "Audio not found for editing."));
 
     const buf = await this.getOrSynthesizeAudioBuffer(sound);
     const ch0 = buf.getChannelData(0);
@@ -581,7 +594,7 @@ class LocalAudioRuntime {
   ): Promise<PlaybackVoiceStatus> {
     const sounds = this.getSounds();
     const sound = sounds.find((s) => s.id === soundId);
-    if (!sound) throw new Error("Áudio original não encontrado.");
+    if (!sound) throw new Error(trApi("Áudio original não encontrado.", "Original audio not found."));
 
     const srcBuf = await this.getOrSynthesizeAudioBuffer(sound);
     const ch0 = srcBuf.getChannelData(0);
@@ -649,7 +662,7 @@ class LocalAudioRuntime {
   ): Promise<SoundRecord> {
     const sounds = this.getSounds();
     const idx = sounds.findIndex((s) => s.id === soundId);
-    if (idx < 0) throw new Error("Áudio original não encontrado.");
+    if (idx < 0) throw new Error(trApi("Áudio original não encontrado.", "Original audio not found."));
 
     const orig = sounds[idx];
     const srcBuf = await this.getOrSynthesizeAudioBuffer(orig);
@@ -718,7 +731,12 @@ class LocalAudioRuntime {
   ): DownloadTaskStatus {
     const lower = url.toLowerCase();
     if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
-      throw new Error("A URL deve começar com https:// ou http://");
+      throw new Error(
+        trApi(
+          "A URL deve começar com https:// ou http://",
+          "The URL must start with https:// or http://"
+        )
+      );
     }
     const platform =
       lower.includes("youtube.com") || lower.includes("youtu.be")
@@ -729,7 +747,10 @@ class LocalAudioRuntime {
 
     if (!platform) {
       throw new Error(
-        "Plataforma não suportada. Insira uma URL válida do YouTube ou Instagram Reels."
+        trApi(
+          "Plataforma não suportada. Insira uma URL válida do YouTube ou Instagram Reels.",
+          "Unsupported platform. Please enter a valid YouTube or Instagram Reels URL."
+        )
       );
     }
 
@@ -746,7 +767,10 @@ class LocalAudioRuntime {
       format: targetFormat,
       progress_percent: 8,
       status: "downloading",
-      status_detail: "Extraindo stream de áudio via yt-dlp...",
+      status_detail: trApi(
+        "Extraindo stream de áudio via yt-dlp...",
+        "Extracting audio stream via yt-dlp..."
+      ),
       imported_sound: null,
       error_message: null,
     };
@@ -761,11 +785,17 @@ class LocalAudioRuntime {
       }
       if (current.progress_percent < 78) {
         current.progress_percent = Math.min(78, current.progress_percent + 18);
-        current.status_detail = `Baixando stream de áudio (${current.progress_percent}%)...`;
+        current.status_detail = trApi(
+          `Baixando stream de áudio (${current.progress_percent}%)...`,
+          `Downloading audio stream (${current.progress_percent}%)...`
+        );
       } else if (current.progress_percent < 95) {
         current.progress_percent = 95;
         current.status = "converting";
-        current.status_detail = `Convertendo para .${targetFormat.toUpperCase()} com FFmpeg...`;
+        current.status_detail = trApi(
+          `Convertendo para .${targetFormat.toUpperCase()} com FFmpeg...`,
+          `Converting to .${targetFormat.toUpperCase()} with FFmpeg...`
+        );
       } else {
         window.clearInterval(stepInterval);
         const folder = this.getSettings().library_path || "VortexSoundpad";
@@ -799,7 +829,10 @@ class LocalAudioRuntime {
 
         current.progress_percent = 100;
         current.status = "completed";
-        current.status_detail = "Salvo automaticamente na biblioteca padrão!";
+        current.status_detail = trApi(
+          "Salvo automaticamente na biblioteca padrão!",
+          "Automatically saved to your default library!"
+        );
         current.imported_sound = newSound;
       }
     }, 350);
@@ -811,7 +844,7 @@ class LocalAudioRuntime {
     const task = this.downloadTasks.get(taskId);
     if (task) {
       task.status = "cancelled";
-      task.status_detail = "Cancelado pelo usuário.";
+      task.status_detail = trApi("Cancelado pelo usuário.", "Cancelled by user.");
     }
   }
 
@@ -955,7 +988,7 @@ export async function apiToggleFavorite(
   }
   const sounds = localRuntime.getSounds();
   const idx = sounds.findIndex((s) => s.id === soundId);
-  if (idx < 0) throw new Error("Áudio não encontrado.");
+  if (idx < 0) throw new Error(trApi("Áudio não encontrado.", "Audio not found."));
   sounds[idx].is_favorite = isFavorite;
   sounds[idx].updated_at = new Date().toISOString();
   localRuntime.saveSounds(sounds);
@@ -972,7 +1005,7 @@ export async function apiSetSoundHotkey(
   const normalized = hotkey?.trim() || null;
   const sounds = localRuntime.getSounds();
   const idx = sounds.findIndex((s) => s.id === soundId);
-  if (idx < 0) throw new Error("Áudio não encontrado.");
+  if (idx < 0) throw new Error(trApi("Áudio não encontrado.", "Audio not found."));
   if (normalized) {
     const lower = normalized.toLowerCase();
     for (const s of sounds) {
@@ -1022,7 +1055,7 @@ export async function apiRenameSoundItem(
   }
   const sounds = localRuntime.getSounds();
   const idx = sounds.findIndex((s) => s.id === soundId);
-  if (idx < 0) throw new Error("Áudio não encontrado.");
+  if (idx < 0) throw new Error(trApi("Áudio não encontrado.", "Audio not found."));
   sounds[idx].title = newTitle.trim();
   if (renameFileOnDisk) {
     sounds[idx].file_name = `${newTitle.trim()}.${sounds[idx].format}`;
@@ -1177,7 +1210,7 @@ export async function apiGetAudioDevices(): Promise<AudioDeviceInfo[]> {
     },
     {
       id: "Default Audio Output",
-      name: "Dispositivo de Saída Padrão",
+      name: trApi("Dispositivo de Saída Padrão", "Default Output Device"),
       is_default: true,
       is_vb_cable: false,
       sample_rate: 48000,
@@ -1194,7 +1227,7 @@ export async function apiGetInputAudioDevices(): Promise<AudioDeviceInfo[]> {
   return [
     {
       id: "Default Microphone",
-      name: "Microfone Padrão",
+      name: trApi("Microfone Padrão", "Default Microphone"),
       is_default: true,
       is_vb_cable: false,
       sample_rate: 48000,
@@ -1215,8 +1248,10 @@ export async function apiGetVbCableStatus(): Promise<VbCableStatus> {
     detected: Boolean(cable),
     cable_input_device: cable,
     default_output_device: def,
-    diagnostic_message:
+    diagnostic_message: trApi(
       "Roteamento pronto para CABLE Input (VB-Audio Virtual Cable) @ 48000 Hz. No Discord, selecione 'CABLE Output' como Dispositivo de Entrada.",
+      "Routing ready for CABLE Input (VB-Audio Virtual Cable) @ 48000 Hz. In Discord, select 'CABLE Output' as your Input Device."
+    ),
   };
 }
 
@@ -1305,10 +1340,20 @@ export async function apiProbeMediaUrl(url: string): Promise<MediaMetadataPrevie
   const trimmed = url.trim();
   const lower = trimmed.toLowerCase();
   if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
-    throw new Error("A URL deve começar com https:// ou http://");
+    throw new Error(
+      trApi(
+        "A URL deve começar com https:// ou http://",
+        "The URL must start with https:// or http://"
+      )
+    );
   }
   if (!lower.includes("youtube.com") && !lower.includes("youtu.be") && !lower.includes("instagram.com")) {
-    throw new Error("Plataforma não suportada. Utilize links públicos do YouTube ou Instagram Reels.");
+    throw new Error(
+      trApi(
+        "Plataforma não suportada. Utilize links públicos do YouTube ou Instagram Reels.",
+        "Unsupported platform. Please use public YouTube or Instagram Reels links."
+      )
+    );
   }
   const isYt = lower.includes("youtube.com") || lower.includes("youtu.be");
   return {
